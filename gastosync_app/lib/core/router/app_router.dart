@@ -357,65 +357,8 @@ class _GastoSyncMobileBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (isSimplifiedMode) {
-      return Container(
-        key: const Key('gastosync_mobile_bottom_bar'),
-        decoration: const BoxDecoration(
-          color: AppTheme.cardSurface,
-          border: Border(
-            top: BorderSide(color: AppTheme.cardBorder, width: 1),
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          maintainBottomViewPadding: true,
-          child: SizedBox(
-            height: 64,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Row(
-                children: [
-                  _MobileTabButton(
-                    tab: _navTabs[0],
-                    isSelected: selectedIndex == 0,
-                    onTap: () => onDestinationSelected(0),
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[1],
-                    isSelected: selectedIndex == 1,
-                    onTap: () => onDestinationSelected(1),
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[3],
-                    isSelected: selectedIndex == 3,
-                    onTap: () => onDestinationSelected(3),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4, right: 4),
-                    child: SizedBox(
-                      height: 44,
-                      child: FilledButton(
-                        key: const Key('mobile_center_add_button'),
-                        onPressed: onAddPressed,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppTheme.emeraldPrimary,
-                          foregroundColor: AppTheme.navyDark,
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: const Icon(Icons.add_rounded, size: 24),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+    final centerSpacerWidth =
+        MediaQuery.sizeOf(context).width < 360 ? 54.0 : 68.0;
 
     return Stack(
       clipBehavior: Clip.none,
@@ -435,40 +378,62 @@ class _GastoSyncMobileBottomBar extends StatelessWidget {
             child: SizedBox(
               height: 64,
               child: Row(
-                children: [
-                  _MobileTabButton(
-                    tab: _navTabs[0],
-                    isSelected: selectedIndex == 0,
-                    onTap: () => onDestinationSelected(0),
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[1],
-                    isSelected: selectedIndex == 1,
-                    onTap: () => onDestinationSelected(1),
-                  ),
-                  // Espaço central para o botão `+` elevado (adaptativo)
-                  SizedBox(
-                    width: MediaQuery.sizeOf(context).width < 360 ? 54 : 68,
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[2],
-                    isSelected: selectedIndex == 2,
-                    onTap: () => onDestinationSelected(2),
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[3],
-                    isSelected: selectedIndex == 3,
-                    onTap: () => onDestinationSelected(3),
-                  ),
-                ],
+                children: isSimplifiedMode
+                    ? [
+                        _MobileTabButton(
+                          tab: _navTabs[0],
+                          isSelected: selectedIndex == 0,
+                          onTap: () => onDestinationSelected(0),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[1],
+                          isSelected: selectedIndex == 1,
+                          onTap: () => onDestinationSelected(1),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[3],
+                          isSelected: selectedIndex == 3,
+                          onTap: () => onDestinationSelected(3),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: _MobileCenterAddButton(
+                            onPressed: onAddPressed,
+                          ),
+                        ),
+                      ]
+                    : [
+                        _MobileTabButton(
+                          tab: _navTabs[0],
+                          isSelected: selectedIndex == 0,
+                          onTap: () => onDestinationSelected(0),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[1],
+                          isSelected: selectedIndex == 1,
+                          onTap: () => onDestinationSelected(1),
+                        ),
+                        SizedBox(width: centerSpacerWidth),
+                        _MobileTabButton(
+                          tab: _navTabs[2],
+                          isSelected: selectedIndex == 2,
+                          onTap: () => onDestinationSelected(2),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[3],
+                          isSelected: selectedIndex == 3,
+                          onTap: () => onDestinationSelected(3),
+                        ),
+                      ],
               ),
             ),
           ),
         ),
-        Positioned(
-          top: -18,
-          child: _MobileCenterAddButton(onPressed: onAddPressed),
-        ),
+        if (!isSimplifiedMode)
+          Positioned(
+            top: -18,
+            child: _MobileCenterAddButton(onPressed: onAddPressed),
+          ),
       ],
     );
   }

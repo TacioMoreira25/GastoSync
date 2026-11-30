@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -11,6 +12,7 @@ class NativeBillNotificationHelper {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   static bool _initialized = false;
+  static bool _canScheduleExactAlarms = false;
 
   static const String _channelId = 'gastosync_bill_reminders';
   static const String _channelName = 'Lembretes de Boletos';
@@ -21,17 +23,39 @@ class NativeBillNotificationHelper {
     if (kIsWeb || _initialized) return;
     try {
       tz_data.initializeTimeZones();
-      const androidSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+      final localTimeZone = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(localTimeZone.identifier));
+      const androidSettings = AndroidInitializationSettings(
+        '@mipmap/ic_launcher',
+      );
       const initSettings = InitializationSettings(android: androidSettings);
       await _plugin.initialize(initSettings);
 
-      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      await androidImpl?.requestNotificationsPermission();
+      final androidImpl = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      final notificationsAllowed =
+          await androidImpl?.requestNotificationsPermission() ?? false;
+      _canScheduleExactAlarms =
+          notificationsAllowed &&
+          (await androidImpl?.requestExactAlarmsPermission() ?? false);
+      if (notificationsAllowed && !_canScheduleExactAlarms) {
+        debugPrint(
+          'Permissão de alarmes exatos não concedida; '
+          'os lembretes serão agendados sem precisão exata.',
+        );
+      } else if (!notificationsAllowed) {
+        debugPrint(
+          'Permissão de notificações não concedida; '
+          'os lembretes não poderão ser exibidos.',
+        );
+      }
       _initialized = true;
-    } catch (_) {
-      // Ignora em ambientes de teste unitário sem canal nativo
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Falha ao inicializar notificações de boletos: $error\n$stackTrace',
+      );
     }
   }
 
@@ -54,7 +78,9 @@ class NativeBillNotificationHelper {
         ),
       );
       await _plugin.show(id, title, body, details);
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      debugPrint('Falha ao exibir notificação de boleto: $error\n$stackTrace');
+    }
   }
 
   static Future<void> scheduleDailyBillReminders({
@@ -86,7 +112,11 @@ class NativeBillNotificationHelper {
         title: 'GastoSync • Lembrete de Boletos',
         body: summaryBody,
       );
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Falha ao agendar notificações de boletos: $error\n$stackTrace',
+      );
+    }
   }
 
   static Future<void> _scheduleSlot({
@@ -130,7 +160,9 @@ class NativeBillNotificationHelper {
       body,
       scheduled,
       details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      androidScheduleMode: _canScheduleExactAlarms
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
       matchDateTimeComponents: DateTimeComponents.time,

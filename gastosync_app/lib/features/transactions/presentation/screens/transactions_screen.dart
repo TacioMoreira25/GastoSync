@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/services/csv_export_service.dart';
@@ -28,6 +30,41 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   int? _selectedDay;
   String _txTypeFilter = 'all'; // 'all', 'expense', 'income'
   String _billStatusFilter = 'all'; // 'all', 'pending', 'overdue', 'paid'
+  List<String> _customCardOrder = const <String>[];
+  static const FlutterSecureStorage _cardOrderStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
+  static const String _cardOrderStorageKey = 'gastosync_credit_card_order';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCardOrder();
+  }
+
+  Future<void> _loadCardOrder() async {
+    try {
+      final raw = await _cardOrderStorage.read(key: _cardOrderStorageKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          final order = decoded.map((e) => e.toString()).toList();
+          if (mounted) {
+            setState(() => _customCardOrder = order);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveCardOrder(List<String> order) async {
+    try {
+      await _cardOrderStorage.write(
+        key: _cardOrderStorageKey,
+        value: jsonEncode(order),
+      );
+    } catch (_) {}
+  }
 
   static const List<String> _monthNamesFull = <String>[
     'Janeiro',
@@ -1044,8 +1081,20 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     required NumberFormat currencyFormatter,
     required DateFormat dateFormatter,
   }) {
+    final orderedCards = List<CreditCard>.from(cards);
+    if (_customCardOrder.isNotEmpty) {
+      orderedCards.sort((a, b) {
+        final idxA = _customCardOrder.indexOf(a.clientUuid);
+        final idxB = _customCardOrder.indexOf(b.clientUuid);
+        if (idxA != -1 && idxB != -1) return idxA.compareTo(idxB);
+        if (idxA != -1) return -1;
+        if (idxB != -1) return 1;
+        return 0;
+      });
+    }
+
     final summaries = CreditCardUsageSummary.calculateAll(
-      cards: cards,
+      cards: orderedCards,
       transactions: transactions,
       bills: bills,
       referenceDate: referenceDate,
@@ -1115,7 +1164,20 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             ),
           ),
         ),
-        ...summaries.map((summary) {
+        ReorderableListView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          itemCount: summaries.length,
+          onReorderItem: (oldIndex, newIndex) {
+            final uuids = orderedCards.map((c) => c.clientUuid).toList();
+            final item = uuids.removeAt(oldIndex);
+            uuids.insert(newIndex, item);
+            setState(() => _customCardOrder = uuids);
+            _saveCardOrder(uuids);
+          },
+          itemBuilder: (context, index) {
+            final summary = summaries[index];
         final card = summary.card;
         final cardUuid = card.clientUuid.trim();
         final acceptUnassigned =
@@ -1265,7 +1327,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                     ],
                   ),
                   if (card.id != null && card.id! > 0) ...[
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 2),
                     IconButton(
                       key: Key('transactions_edit_card_${card.id}'),
                       tooltip: 'Editar cartão',
@@ -1280,6 +1342,24 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                         existing: card,
                       ),
                     ),
+                    if (summaries.length > 1)
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Tooltip(
+                          message: 'Mover cartão',
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 6,
+                            ),
+                            child: Icon(
+                              Icons.drag_indicator_rounded,
+                              size: 20,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ],
               ),
@@ -1583,7 +1663,8 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             ],
           ),
         );
-      }),
+          },
+        ),
       ],
     );
   }
