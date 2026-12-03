@@ -28,7 +28,7 @@ Considere uma mensagem DENTRO DO CONTEXTO (`true`) quando ela abordar, direta ou
 5. **Gestão financeira empresarial e contabilidade:** fluxo de caixa, capital de giro, DRE, balanço patrimonial, margem de contribuição, ponto de equilíbrio, precificação, lucratividade e tributação.
 6. **Economia:** inflação, taxa Selic/juros, câmbio, poder de compra e impactos financeiros.
 7. **Perguntas de continuidade com contexto financeiro:** mensagens dependentes do histórico fornecido (ex.: "E se eu gastar 900?", "Explique melhor", "Vale a pena parcelar?").
-8. **Conta, perfil e configurações do GastoSync:** modo da conta (conta pessoal, offline-first/local vs. online/nuvem e sincronização), status de sincronização e pendências, verificação de e-mail, horários de lembretes/alertas de boletos, renda base, meta de poupança, categorias e dúvidas de uso do aplicativo.
+8. **Conta, perfil e configurações do GastoSync:** modo da conta (**Modo Simplificado** vs. **Modo Completo**, conta pessoal, offline-first/local vs. online/nuvem e sincronização), status de sincronização e pendências, verificação de e-mail, horários de lembretes/alertas de boletos, renda base, meta de poupança, categorias e dúvidas de uso do aplicativo.
 
 ## REGRAS DE DECISÃO
 

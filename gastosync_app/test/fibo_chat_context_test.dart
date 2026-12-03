@@ -338,5 +338,126 @@ void main() {
         );
       },
     );
+
+    test(
+      'Modo Simplificado omite saldo/reserva/score no contexto e no fallback ao perguntar saldo ou gasto',
+      () async {
+        final referenceDate = DateTime(2026, 12, 3);
+        const simplifiedProfile = UserProfile(
+          fullName: 'David Gomes',
+          email: 'david@gastosync.com',
+          monthlyBaseIncome: 4000.0,
+          savingsRateTarget: 20.0,
+          isSimplifiedMode: true,
+        );
+
+        final txs = [
+          Transaction(
+            id: 1,
+            description: 'Supermercado',
+            amount: 250.0,
+            date: DateTime(2026, 12, 2),
+            type: TransactionType.expense,
+            category: 'Alimentação',
+            paymentMethod: 'Débito',
+          ),
+        ];
+
+        final metrics = FinancialHealthEngine.calculate(
+          txs,
+          monthlyBaseIncome: simplifiedProfile.monthlyBaseIncome,
+          referenceDate: referenceDate,
+        );
+
+        final bills = [
+          Bill(
+            id: 1,
+            description: 'Aluguel',
+            amount: 900.0,
+            dueDate: DateTime(2026, 12, 5),
+            category: 'Moradia',
+          ),
+        ];
+
+        final contextText = FiboChatNotifier.buildFinancialContext(
+          profile: simplifiedProfile,
+          metrics: metrics,
+          transactions: txs,
+          bills: bills,
+          budgets: [
+            LocalBudget(
+              id: 1,
+              userEmail: 'david@gastosync.com',
+              category: 'Moradia',
+              limitAmount: 1000.0,
+              month: 12,
+              year: 2026,
+            ),
+          ],
+          referenceDate: referenceDate,
+        );
+
+        expect(contextText.length, lessThanOrEqualTo(1950));
+        expect(contextText, contains('Modo Simplificado'));
+        expect(contextText, contains('PROIBIDO dizer "não temos controle de saldo"'));
+        expect(contextText, contains('NUNCA invente valores não ditos pelo usuário'));
+        expect(contextText, contains('Aluguel: R\$ 900,00'));
+        expect(contextText, isNot(contains('Renda base:')));
+        expect(contextText, isNot(contains('Score ')));
+        expect(contextText, isNot(contains('Burn Rate')));
+        expect(contextText, isNot(contains('Saldo R\$')));
+
+        final emptyMetrics = FinancialHealthEngine.calculate(
+          const <Transaction>[],
+          referenceDate: referenceDate,
+        );
+
+        final spendReply = FiboChatNotifier.buildLocalFallbackReply(
+          'Posso gastar R\$ 100 hoje?',
+          emptyMetrics,
+          simplifiedProfile,
+          bills: bills,
+          referenceDate: referenceDate,
+        );
+
+        expect(spendReply, contains('Aluguel'));
+        expect(spendReply, contains('R\$ 900,00'));
+        expect(spendReply, contains('05/12'));
+        expect(spendReply.toLowerCase(), isNot(contains('não temos controle de saldo')));
+        expect(spendReply.toLowerCase(), isNot(contains('não há controle de saldo')));
+        expect(spendReply.toLowerCase(), isNot(contains('sem controle de saldo')));
+        expect(spendReply, isNot(contains('saldo atual é R\$ 0,00')));
+
+        final balanceReply = FiboChatNotifier.buildLocalFallbackReply(
+          'Qual meu saldo atual?',
+          emptyMetrics,
+          simplifiedProfile,
+          bills: bills,
+          referenceDate: referenceDate,
+        );
+
+        expect(balanceReply, contains('Modo Simplificado'));
+        expect(balanceReply, contains('boletos, faturas e gastos'));
+        expect(balanceReply, contains('R\$ 900,00'));
+        expect(balanceReply.toLowerCase(), isNot(contains('não temos controle de saldo')));
+        expect(balanceReply.toLowerCase(), isNot(contains('sem controle de saldo')));
+
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(() => db.close());
+
+        final container = ProviderContainer(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(userProfileProvider.notifier)
+            .setSimplifiedMode(true);
+
+        final state = container.read(fiboChatControllerProvider);
+        expect(state.messages.length, 1);
+        expect(state.messages.first.text, contains('contas, boletos e gastos'));
+      },
+    );
   });
 }

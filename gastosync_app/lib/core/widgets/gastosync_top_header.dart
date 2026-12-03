@@ -755,8 +755,14 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
   static const String _initialGreeting =
       'Olá! Sou o **Fibo**. Como posso ajudar nas suas finanças hoje?';
 
+  static const String _simplifiedInitialGreeting =
+      'Olá! Sou o **Fibo**. Como posso ajudar com suas contas, boletos e gastos hoje?';
+
   static const String _clearedGreeting =
       'Conversa reiniciada. Como posso ajudar com suas finanças hoje?';
+
+  static const String _simplifiedClearedGreeting =
+      'Conversa reiniciada. Pergunte sobre seus boletos, faturas ou gastos!';
 
   static const List<String> _fallbackAgentBaseUrls = <String>[
     'http://10.0.2.2:8000',
@@ -765,14 +771,19 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
 
   @override
   FiboChatState build() {
-    // Reinicia a conversa automaticamente quando o usuário entra, sai ou troca de conta
+    // Reinicia a conversa automaticamente quando o usuário entra, sai, troca de conta ou alterna o Modo Simplificado
     ref.watch(
       authProvider.select((a) => a.currentEmail?.trim().toLowerCase()),
+    );
+    final isSimplifiedMode = ref.watch(
+      userProfileProvider.select((p) => p.isSimplifiedMode),
     );
     return FiboChatState(
       messages: [
         ChatMessage(
-          text: _initialGreeting,
+          text: isSimplifiedMode
+              ? _simplifiedInitialGreeting
+              : _initialGreeting,
           isUser: false,
           timestamp: DateTime.now(),
         ),
@@ -781,10 +792,13 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
   }
 
   void clearConversation() {
+    final isSimplifiedMode = ref.read(userProfileProvider).isSimplifiedMode;
     state = FiboChatState(
       messages: [
         ChatMessage(
-          text: _clearedGreeting,
+          text: isSimplifiedMode
+              ? _simplifiedClearedGreeting
+              : _clearedGreeting,
           isUser: false,
           timestamp: DateTime.now(),
         ),
@@ -895,7 +909,9 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
           (m) =>
               m.text.isNotEmpty &&
               m.text != _initialGreeting &&
-              m.text != _clearedGreeting,
+              m.text != _simplifiedInitialGreeting &&
+              m.text != _clearedGreeting &&
+              m.text != _simplifiedClearedGreeting,
         )
         .toList();
     final recent = priorMessages.length > 8
@@ -1061,6 +1077,7 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
   }) {
     const int maxContextLength = 1950;
     final now = referenceDate ?? DateTime.now();
+    final isSimplified = profile.isSimplifiedMode;
 
     final effectiveIncome = metrics.totalIncome > 0
         ? metrics.totalIncome
@@ -1074,6 +1091,9 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
       referenceDate: now,
     );
 
+    final openBills = bills.where((b) => !b.isDeleted && !b.isPaid).toList()
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+
     final accountModeLabel = isCloudSession
         ? 'Online (sincronizado na nuvem)'
         : 'Offline / Local (somente neste dispositivo)';
@@ -1082,24 +1102,31 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
         ? 'e-mail ativo'
         : 'e-mail desativado';
 
-    final accountHeader =
-        '[Contexto da conta de ${profile.fullName} (${profile.email}) | Hoje: ${_fmtDate(now)}]\n'
-        'Conta/Modo: ${profile.accountLabel} | Modo: $accountModeLabel | '
-        'E-mail: $emailStatus | Pendências sync: $pendingSyncCount | '
-        'Alertas boletos: ${profile.reminderTime1} e ${profile.reminderTime2} ($emailAlertStatus) | '
-        'Renda base: ${_fmtBrl(profile.monthlyBaseIncome)} | Meta poupança: ${profile.savingsRateTarget.toStringAsFixed(0)}%';
+    final accountHeader = isSimplified
+        ? '[Contexto da conta de ${profile.fullName} (${profile.email}) | Hoje: ${_fmtDate(now)}]\n'
+            'Visão ativa: Modo Simplificado (foco em boletos, faturas e gastos; saldo bancário não é registrado no app) | '
+            'Conta: ${profile.accountLabel} | Sincronização: $accountModeLabel | '
+            'E-mail: $emailStatus | Pendências sync: $pendingSyncCount | '
+            'Alertas boletos: ${profile.reminderTime1} e ${profile.reminderTime2} ($emailAlertStatus)'
+        : '[Contexto da conta de ${profile.fullName} (${profile.email}) | Hoje: ${_fmtDate(now)}]\n'
+            'Modo de uso: Modo Completo | Conta: ${profile.accountLabel} | '
+            'Sincronização: $accountModeLabel | '
+            'E-mail: $emailStatus | Pendências sync: $pendingSyncCount | '
+            'Alertas boletos: ${profile.reminderTime1} e ${profile.reminderTime2} ($emailAlertStatus) | '
+            'Renda base: ${_fmtBrl(profile.monthlyBaseIncome)} | Meta poupança: ${profile.savingsRateTarget.toStringAsFixed(0)}%';
 
-    final summaryLine =
-        'Resumo mês: Renda ${_fmtBrl(effectiveIncome)} | Despesas ${_fmtBrl(metrics.totalExpense)} '
-        '(Fixas ${_fmtBrl(metrics.fixedExpenses)}, Variáveis ${_fmtBrl(metrics.variableExpenses)}) | '
-        'Saldo ${_fmtBrl(metrics.currentBalance)} | Poupança ${metrics.savingsRate.toStringAsFixed(1)}% | '
-        'Comprometimento ${metrics.incomeCommitment.toStringAsFixed(1)}% | '
-        'Reserva ${metrics.formattedEmergencyMonths} (${metrics.emergencyReferenceSource} ${_fmtBrl(metrics.emergencyReferenceCost)}/mês) | '
-        'Score ${metrics.roundedScore}/100 (${metrics.scoreStatusLabel}) | '
-        'Burn Rate ${_fmtBrl(metrics.dailyBurnRate)}/dia | Projeção fim mês ${_fmtBrl(realisticProj)}';
+    final summaryLine = isSimplified
+        ? 'Gastos lançados no mês: ${_fmtBrl(metrics.totalExpense)} '
+            '(Fixas ${_fmtBrl(metrics.fixedExpenses)}, Variáveis ${_fmtBrl(metrics.variableExpenses)}) | '
+            'Boletos em aberto: ${openBills.length} (caixa ${_fmtBrl(pendingCashBills)}, cartão ${_fmtBrl(pendingCardBills)})'
+        : 'Resumo mês: Renda ${_fmtBrl(effectiveIncome)} | Despesas ${_fmtBrl(metrics.totalExpense)} '
+            '(Fixas ${_fmtBrl(metrics.fixedExpenses)}, Variáveis ${_fmtBrl(metrics.variableExpenses)}) | '
+            'Saldo ${_fmtBrl(metrics.currentBalance)} | Poupança ${metrics.savingsRate.toStringAsFixed(1)}% | '
+            'Comprometimento ${metrics.incomeCommitment.toStringAsFixed(1)}% | '
+            'Reserva ${metrics.formattedEmergencyMonths} (${metrics.emergencyReferenceSource} ${_fmtBrl(metrics.emergencyReferenceCost)}/mês) | '
+            'Score ${metrics.roundedScore}/100 (${metrics.scoreStatusLabel}) | '
+            'Burn Rate ${_fmtBrl(metrics.dailyBurnRate)}/dia | Projeção fim mês ${_fmtBrl(realisticProj)}';
 
-    final openBills = bills.where((b) => !b.isDeleted && !b.isPaid).toList()
-      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
     final billEntries = openBills.take(8).map((b) {
       final tags = <String>[
         if (b.isCreditCardCharge) 'Cartão',
@@ -1130,7 +1157,7 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
       for (final b in budgets) b.category.trim().toLowerCase(): b,
     };
     final orderedCategoryKeys = <String>{
-      ...budgetMap.keys,
+      if (!isSimplified) ...budgetMap.keys,
       ...spentByCategory.keys,
     }.where((k) => k.isNotEmpty && k != 'renda').toList()
       ..sort((a, b) =>
@@ -1139,7 +1166,7 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
       final budget = budgetMap[key];
       final spent = spentByCategory[key] ?? 0.0;
       final label = budget?.category ?? key;
-      if (budget != null && budget.limitAmount > 0) {
+      if (!isSimplified && budget != null && budget.limitAmount > 0) {
         final pct = (spent / budget.limitAmount) * 100.0;
         return '$label ${_fmtBrl(spent)}/${_fmtBrl(budget.limitAmount)} (${pct.toStringAsFixed(0)}%)';
       }
@@ -1153,10 +1180,16 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
       return '${_fmtShortDate(t.date)} ${t.description} ($sign${_fmtBrl(t.amount)}, ${t.category}/${t.paymentMethod})';
     }).toList();
 
-    const instructionBlock =
-        'DIRETRIZ: Use sempre os dados reais acima; nunca dê resposta rasa se os itens estiverem listados. '
-        'Para valores únicos seja direto (1-2 frases). Para listas (boletos a vencer, modo/dados da conta, cartões, metas ou gastos), '
-        'detalhe os itens em bullets (•) com nome, data e valor exatos.';
+    final instructionBlock = isSimplified
+        ? 'DIRETRIZ: Aja como consultor financeiro inteligente, natural e direto em PT-BR. '
+            'PROIBIDO dizer "não temos controle de saldo" ou obviedades como "gastar X eleva despesas para X". '
+            'NUNCA invente valores não ditos pelo usuário (se ele só informar o dia que recebe, não invente o valor). '
+            'Confronte sempre as datas reais dos boletos (avise se ele errar o dia), analise o fluxo de caixa com bom senso e responda em 2-4 frases naturais ou bullets (•) curtos. '
+            'Se faltar saber quanto tem livre ou vai receber, pergunte no final.'
+        : 'DIRETRIZ: Aja como consultor financeiro inteligente, natural e direto em PT-BR usando os dados reais acima. '
+            'PROIBIDO obviedades ou inventar valores não informados pelo usuário. '
+            'Confronte datas reais de boletos e fluxo de caixa. '
+            'Responda em 2-4 frases claras ou bullets (•) curtos com nome, data e valor exatos quando houver listas.';
 
     String compose({
       required int maxBills,
@@ -1184,7 +1217,9 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
       }
       if (budgetEntries.isNotEmpty && maxBudgets > 0) {
         sections.add(
-          'Categorias/Metas do mês: ${budgetEntries.take(maxBudgets).join("; ")}',
+          isSimplified
+              ? 'Gastos por categoria no mês: ${budgetEntries.take(maxBudgets).join("; ")}'
+              : 'Categorias/Metas do mês: ${budgetEntries.take(maxBudgets).join("; ")}',
         );
       }
       if (recentTxEntries.isNotEmpty && maxTxs > 0) {
@@ -1297,17 +1332,21 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
   }) {
     final lower = prompt.trim().toLowerCase();
     final now = referenceDate ?? DateTime.now();
+    final isSimplified = profile.isSimplifiedMode;
 
     if (RegExp(
       r'^(oi+|ol[aá]+|opa|e\s*a[ií]|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem|quem\s+[eé]\s+voc[eê]|o\s+que\s+voc[eê]\s+faz|como\s+funciona)\b',
     ).hasMatch(lower)) {
-      return 'Olá, **${profile.firstName}**! Sou o **Fibo**. Qual dúvida financeira vamos resolver agora?';
+      return isSimplified
+          ? 'Olá, **${profile.firstName}**! Sou o **Fibo**. Como posso ajudar com suas contas, boletos e gastos hoje?'
+          : 'Olá, **${profile.firstName}**! Sou o **Fibo**. Qual dúvida financeira vamos resolver agora?';
     }
 
     final pendingCashBills =
         BillCalculations.calculateTotalPendingCashOutflow(bills);
     final pendingCardBills =
         BillCalculations.calculateTotalCreditCardCharges(bills);
+    final currentExpenses = metrics?.totalExpense ?? 0.0;
 
     // 1. Boletos e Vencimentos (avaliado ANTES de conta/transações para atender "quais contas vão vencer?" mesmo com 0 transações)
     if (lower.contains('boleto') ||
@@ -1352,9 +1391,12 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
         lower.contains('dados da conta') ||
         lower.contains('tipo de conta') ||
         lower.contains('status da conta')) {
-      final modeText = isCloudSession
+      final syncModeText = isCloudSession
           ? '**Online (sincronizado na nuvem)**'
           : '**Offline / Local (somente neste dispositivo)**';
+      final appModeText = isSimplified
+          ? '**Modo Simplificado** (foco em contas, boletos, faturas e gastos)'
+          : '**Modo Completo** (${profile.accountLabel})';
       final emailText =
           isEmailVerified ? 'E-mail verificado ✅' : 'E-mail pendente de verificação';
       final syncText = pendingSyncCount == 0
@@ -1364,20 +1406,73 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
           ? 'ativos para **${profile.email}**'
           : 'desativados (apenas no app)';
       return '### Conta & Modo Atual\n'
-          '• **Modo:** $modeText (${profile.accountLabel})\n'
+          '• **Modo de uso:** $appModeText\n'
+          '• **Sincronização:** $syncModeText · $syncText\n'
           '• **Titular:** **${profile.fullName}** (${profile.email} · $emailText)\n'
-          '• **Sincronização:** $syncText\n'
-          '• **Alertas de boletos:** **${profile.reminderTime1}** e **${profile.reminderTime2}** ($mailAlertText)\n'
-          '• **Renda base:** **${_fmtBrl(profile.monthlyBaseIncome)}** | **Meta poupança:** **${profile.savingsRateTarget.toStringAsFixed(0)}%**';
+          '• **Alertas de boletos:** **${profile.reminderTime1}** e **${profile.reminderTime2}** ($mailAlertText)'
+          '${isSimplified ? "" : "\n• **Renda base:** **${_fmtBrl(profile.monthlyBaseIncome)}** | **Meta poupança:** **${profile.savingsRateTarget.toStringAsFixed(0)}%**"}';
     }
 
-    // 3. Cartões (disponível mesmo sem transações lançadas)
+    // 3. No Modo Simplificado: orienta sobre fluxo de contas e vencimentos com naturalidade (sem frases robóticas nem obviedades)
+    if (isSimplified) {
+      final numberMatch = RegExp(r'(\d+(?:[.,]\d{1,2})?)').firstMatch(lower);
+      final openBills = bills.where((b) => !b.isDeleted && !b.isPaid).toList()
+        ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+      final billHighlights = openBills
+          .take(3)
+          .map(
+            (b) =>
+                '**${b.description}** (${_fmtBrl(b.amount)} em ${_fmtShortDate(b.dueDate)})',
+          )
+          .join(', ');
+
+      if ((lower.contains('gastar') ||
+              lower.contains('comprar') ||
+              lower.contains('compra') ||
+              lower.contains('cabe')) &&
+          numberMatch != null) {
+        final simulatedValue =
+            double.tryParse(numberMatch.group(1)!.replaceAll(',', '.')) ?? 0.0;
+        if (simulatedValue > 0 && simulatedValue != 20.0) {
+          final expensesLine = currentExpenses > 0
+              ? ' além de **${_fmtBrl(currentExpenses)}** em gastos já lançados neste mês.'
+              : '.';
+          final billsDetail = openBills.isEmpty
+              ? 'Você não tem boletos pendentes no momento'
+              : 'Você tem **${_fmtBrl(pendingCashBills)}** em boletos a pagar ($billHighlights)';
+          return 'Antes de gastar **${_fmtBrl(simulatedValue)}**, considere seus próximos vencimentos: $billsDetail$expensesLine\n'
+              'Se o valor que você tem disponível (ou vai receber antes do vencimento) cobrir essas contas com folga, dá para gastar tranquilo — se quiser a conta exata, me diga quanto tem livre ou vai receber!';
+        }
+      }
+
+      if (lower.contains('saldo') ||
+          lower.contains('renda') ||
+          lower.contains('reserva') ||
+          lower.contains('emerg') ||
+          lower.contains('score') ||
+          lower.contains('poupan') ||
+          lower.contains('economia') ||
+          lower.contains('economizar') ||
+          lower.contains('burn') ||
+          lower.contains('ritmo')) {
+        final expensesSegment = currentExpenses > 0
+            ? ' e **${_fmtBrl(currentExpenses)}** em gastos lançados no mês'
+            : '';
+        final nextBillNote = openBills.isNotEmpty
+            ? ' Próximo vencimento: $billHighlights.'
+            : '';
+        return 'No **Modo Simplificado**, o acompanhamento é focado nos seus **boletos, faturas e gastos**. Você tem **${_fmtBrl(pendingCashBills)}** em boletos em aberto$expensesSegment.$nextBillNote\n'
+            '💡 Se quiser acompanhar saldo bancário, reserva e metas, basta mudar para o modo completo na aba **Mais**.';
+      }
+    }
+
+    // 4. Cartões (disponível mesmo sem transações lançadas)
     if (lower.contains('cartão') ||
         lower.contains('cartao') ||
         lower.contains('limite') ||
         lower.contains('fatura')) {
       if (cardSummaries.isEmpty) {
-        return 'Nenhum cartão cadastrado ainda. Adicione o seu em **Planejamento > Cartões** para monitorar o limite.';
+        return 'Nenhum cartão cadastrado ainda. Adicione o seu em **${isSimplified ? "Dashboard > Cartões" : "Planejamento > Cartões"}** para monitorar o limite.';
       }
       final lines = cardSummaries.take(4).map((s) {
         final statusEmoji = s.isAboveHealthyCeiling ? '⚠️' : '✅';
@@ -1389,7 +1484,7 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
           '${main.isAboveHealthyCeiling ? "⚠️ **${main.card.name}** passou do teto saudável de **${main.card.targetMaxPercent.toStringAsFixed(0)}%**." : "💡 Restam **${_fmtBrl(main.remainingHealthyMargin)}** dentro da faixa saudável no cartão principal."}';
     }
 
-    // 4. Orçamentos e Metas por Categoria (disponível mesmo sem transações lançadas)
+    // 5. Orçamentos e Categorias do Mês (disponível mesmo sem transações lançadas)
     if (lower.contains('orçamento') ||
         lower.contains('orcamento') ||
         lower.contains('meta') ||
@@ -1400,32 +1495,65 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
         bills: bills,
         referenceDate: now,
       );
-      if (budgets.isEmpty && spentByCategory.isEmpty) {
-        return 'Você ainda não definiu metas por categoria. Crie em **Planejamento > Orçamentos & Metas**.';
+      if (spentByCategory.isEmpty && (isSimplified || budgets.isEmpty)) {
+        return isSimplified
+            ? 'Ainda não há gastos por categoria neste mês. Registre suas contas ou lançamentos no botão **+**.'
+            : 'Você ainda não definiu metas por categoria. Crie em **Planejamento > Orçamentos & Metas**.';
       }
       final budgetMap = <String, LocalBudget>{
         for (final b in budgets) b.category.trim().toLowerCase(): b,
       };
-      final keys = <String>{...budgetMap.keys, ...spentByCategory.keys}
-          .where((k) => k.isNotEmpty && k != 'renda')
-          .toList()
+      final keys = <String>{
+        if (!isSimplified) ...budgetMap.keys,
+        ...spentByCategory.keys,
+      }.where((k) => k.isNotEmpty && k != 'renda').toList()
         ..sort((a, b) =>
             (spentByCategory[b] ?? 0.0).compareTo(spentByCategory[a] ?? 0.0));
       final lines = keys.take(6).map((key) {
         final b = budgetMap[key];
         final spent = spentByCategory[key] ?? 0.0;
         final label = b?.category ?? key;
-        if (b != null && b.limitAmount > 0) {
+        if (!isSimplified && b != null && b.limitAmount > 0) {
           final pct = (spent / b.limitAmount) * 100.0;
           return '• **$label:** **${_fmtBrl(spent)}** de **${_fmtBrl(b.limitAmount)}** (**${pct.toStringAsFixed(0)}%**)';
         }
         return '• **$label:** **${_fmtBrl(spent)}**';
       }).toList();
-      return '### Categorias & Metas do Mês\n${lines.join('\n')}';
+      return isSimplified
+          ? '### Gastos por Categoria no Mês\n${lines.join('\n')}'
+          : '### Categorias & Metas do Mês\n${lines.join('\n')}';
     }
 
     if (metrics == null || !metrics.hasTransactions) {
-      return 'Você ainda não tem lançamentos registrados. Adicione sua renda ou despesa no botão **+** para eu analisar!';
+      return isSimplified
+          ? 'Você está no **Modo Simplificado** e ainda não tem lançamentos registrados (boletos em aberto: **${_fmtBrl(pendingCashBills)}**). Adicione uma conta ou gasto no botão **+**!'
+          : 'Você ainda não tem lançamentos registrados. Adicione sua renda ou despesa no botão **+** para eu analisar!';
+    }
+
+    // No Modo Simplificado, resumo detalhado, últimos lançamentos e resumo padrão focam apenas em contas e gastos
+    if (isSimplified) {
+      if (lower.contains('gastei') ||
+          lower.contains('onde') ||
+          lower.contains('despesa') ||
+          lower.contains('lançamento') ||
+          lower.contains('lancamento') ||
+          lower.contains('recente') ||
+          lower.contains('extrato')) {
+        final activeTxs = transactions.where((t) => !t.isDeleted).toList()
+          ..sort((a, b) => b.date.compareTo(a.date));
+        final lines = activeTxs.take(5).map((t) {
+          final sign = t.isIncome ? '+' : '-';
+          return '• **${t.description}** — **$sign${_fmtBrl(t.amount)}** (${_fmtShortDate(t.date)} · ${t.category})';
+        }).toList();
+        if (lines.isNotEmpty) {
+          return '### Últimos Lançamentos (Modo Simplificado)\n${lines.join('\n')}\n💡 Total de gastos no mês: **${_fmtBrl(metrics.totalExpense)}**.';
+        }
+      }
+
+      return '### Resumo de Contas & Gastos\n'
+          '• **Gastos no mês:** **${_fmtBrl(metrics.totalExpense)}** (Fixas: **${_fmtBrl(metrics.fixedExpenses)}** | Variáveis: **${_fmtBrl(metrics.variableExpenses)}**)\n'
+          '• **Boletos em aberto:** **${_fmtBrl(pendingCashBills)}** em caixa${pendingCardBills > 0 ? " | **${_fmtBrl(pendingCardBills)}** no cartão" : ""}\n'
+          '• **Cartões monitorados:** ${cardSummaries.length}';
     }
 
     final effectiveIncome = metrics.totalIncome > 0
@@ -1651,25 +1779,45 @@ class _GastoSyncAiChatModalState extends ConsumerState<GastoSyncAiChatModal> {
           child: Wrap(
             spacing: 8,
             runSpacing: 6,
-            children: [
-              _FollowUpChip(
-                label: 'Quero uma análise mais completa',
-                icon: Icons.auto_awesome_outlined,
-                onTap: () => _sendPrompt(
-                  'Me dê uma análise mais completa e passo a passo sobre isso.',
-                ),
-              ),
-              _FollowUpChip(
-                label: 'Posso gastar R\$ 100 hoje?',
-                icon: Icons.shopping_bag_outlined,
-                onTap: () => _sendPrompt('Posso gastar R\$ 100 hoje?'),
-              ),
-              _FollowUpChip(
-                label: 'Analisar meus cartões',
-                icon: Icons.credit_card_rounded,
-                onTap: () => _sendPrompt('Como está o uso dos meus cartões?'),
-              ),
-            ],
+            children: ref.watch(userProfileProvider).isSimplifiedMode
+                ? [
+                    _FollowUpChip(
+                      label: 'Boletos a vencer',
+                      icon: Icons.receipt_long_rounded,
+                      onTap: () => _sendPrompt('Quais boletos vão vencer?'),
+                    ),
+                    _FollowUpChip(
+                      label: 'Resumo de gastos do mês',
+                      icon: Icons.pie_chart_outline_rounded,
+                      onTap: () => _sendPrompt('Resumo dos meus gastos do mês'),
+                    ),
+                    _FollowUpChip(
+                      label: 'Analisar meus cartões',
+                      icon: Icons.credit_card_rounded,
+                      onTap: () =>
+                          _sendPrompt('Como está o uso dos meus cartões?'),
+                    ),
+                  ]
+                : [
+                    _FollowUpChip(
+                      label: 'Quero uma análise mais completa',
+                      icon: Icons.auto_awesome_outlined,
+                      onTap: () => _sendPrompt(
+                        'Me dê uma análise mais completa e passo a passo sobre isso.',
+                      ),
+                    ),
+                    _FollowUpChip(
+                      label: 'Posso gastar R\$ 100 hoje?',
+                      icon: Icons.shopping_bag_outlined,
+                      onTap: () => _sendPrompt('Posso gastar R\$ 100 hoje?'),
+                    ),
+                    _FollowUpChip(
+                      label: 'Analisar meus cartões',
+                      icon: Icons.credit_card_rounded,
+                      onTap: () =>
+                          _sendPrompt('Como está o uso dos meus cartões?'),
+                    ),
+                  ],
           ),
         ),
       ],
@@ -1766,9 +1914,11 @@ class _GastoSyncAiChatModalState extends ConsumerState<GastoSyncAiChatModal> {
                           fontSize: 14,
                           height: 1.4,
                         ),
-                        decoration: const InputDecoration(
-                          hintText: 'Pergunte sobre seus gastos ou metas...',
-                          hintStyle: TextStyle(
+                        decoration: InputDecoration(
+                          hintText: ref.watch(userProfileProvider).isSimplifiedMode
+                              ? 'Pergunte sobre seus boletos, faturas ou gastos...'
+                              : 'Pergunte sobre seus gastos ou metas...',
+                          hintStyle: const TextStyle(
                             color: AppTheme.textMuted,
                             fontSize: 14,
                           ),

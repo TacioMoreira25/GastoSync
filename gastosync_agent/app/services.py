@@ -131,6 +131,7 @@ class ChatbotService:
         def execute(model: str) -> str:
             response = self.client.chat.completions.create(
                 model=model,
+                temperature=0.3,
                 response_format={'type': 'json_object'},
                 messages=messages,
             )
