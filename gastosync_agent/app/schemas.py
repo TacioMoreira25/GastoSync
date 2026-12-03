@@ -49,7 +49,7 @@ class ChatbotRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=4000)
     history: list[ChatTurn] = Field(default_factory=list, max_length=10)
-    financial_context: str | None = Field(default=None, max_length=2000)
+    financial_context: str | None = Field(default=None, max_length=6000)
 
     @field_validator('message')
     @classmethod

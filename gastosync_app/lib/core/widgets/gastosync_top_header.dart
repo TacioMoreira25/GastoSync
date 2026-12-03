@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/auth/domain/auth_provider.dart';
 import '../../features/dashboard/domain/services/financial_health_engine.dart';
 import '../../features/dashboard/presentation/controllers/dashboard_controller.dart';
 import '../../features/planning/domain/models/credit_card_model.dart';
 import '../../features/settings/domain/models/user_profile.dart';
+import '../../features/transactions/data/repositories/transaction_repository_impl.dart';
 import '../../features/transactions/domain/models/bill.dart';
 import '../../features/transactions/domain/models/transaction.dart';
 import '../../features/transactions/presentation/controllers/transactions_controller.dart';
@@ -763,6 +765,10 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
 
   @override
   FiboChatState build() {
+    // Reinicia a conversa automaticamente quando o usuário entra, sai ou troca de conta
+    ref.watch(
+      authProvider.select((a) => a.currentEmail?.trim().toLowerCase()),
+    );
     return FiboChatState(
       messages: [
         ChatMessage(
@@ -930,61 +936,59 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
       return;
     }
 
-    // Contexto financeiro completo do usuário local (Renda, Despesas, Boletos, Cartões, Poupança, Reserva e Score)
-    final metrics = ref.read(financialMetricsStreamProvider).value;
+    // Contexto financeiro completo e em tempo real da conta ativa
+    final auth = ref.read(authProvider);
     final profile = ref.read(userProfileProvider);
-    final transactions =
-        ref.read(watchTransactionsProvider).value ?? const <Transaction>[];
-    final bills = (ref.read(watchBillsProvider).value ?? const <Bill>[])
-        .where((b) => !b.isDeleted)
-        .toList();
-    final creditCards =
-        (ref.read(watchCreditCardsProvider).value ?? const <LocalCreditCard>[])
-            .map(CreditCard.fromLocal)
-            .toList();
+    final activeEmail = (auth.currentEmail ?? profile.email).trim().toLowerCase();
+    final db = ref.read(appDatabaseProvider);
 
-    final effectiveIncome = (metrics != null && metrics.totalIncome > 0)
-        ? metrics.totalIncome
-        : profile.monthlyBaseIncome;
-    final pendingCashBills =
-        BillCalculations.calculateTotalPendingCashOutflow(bills);
+    final transactions = ref.read(watchTransactionsProvider).value ??
+        await ref
+            .read(transactionRepositoryProvider)
+            .watchAllTransactions(userEmail: activeEmail)
+            .first;
+
+    final rawBills = ref.read(watchBillsProvider).value ??
+        (await db.watchAllBills(userEmail: activeEmail).first)
+            .map(Bill.fromLocal)
+            .toList();
+    final bills = rawBills.where((b) => !b.isDeleted).toList();
+
+    final rawCards = ref.read(watchCreditCardsProvider).value ??
+        await db.watchAllCreditCards(userEmail: activeEmail).first;
+    final creditCards = rawCards.map(CreditCard.fromLocal).toList();
+
+    final budgets = ref.read(watchBudgetsProvider).value ??
+        await db.watchAllBudgets(userEmail: activeEmail).first;
+
+    final metrics = ref.read(financialMetricsStreamProvider).value ??
+        FinancialHealthEngine.calculate(
+          transactions,
+          monthlyBaseIncome: profile.monthlyBaseIncome,
+        );
+
+    final pendingSyncCount = transactions.where((t) => !t.isSynced).length +
+        bills.where((b) => !b.isSynced).length;
+    final hasCloudSession =
+        (auth.token ?? profile.jwtToken ?? '').trim().isNotEmpty;
+
     final cardSummaries = CreditCardUsageSummary.calculateAll(
       cards: creditCards,
       transactions: transactions,
       bills: bills,
     );
 
-    String? financialContext;
-    if (metrics != null) {
-      final realisticProj = metrics.realisticMonthEndProjection(
-        pendingMonthCashBills: pendingCashBills,
-      );
-      final cardsInfo = cardSummaries.isEmpty
-          ? 'Sem cartões cadastrados'
-          : cardSummaries
-              .map(
-                (s) =>
-                    '${s.card.name}: usado R\$ ${s.totalUsedAmount.toStringAsFixed(2)} de R\$ ${s.card.limitAmount.toStringAsFixed(2)} (${s.utilizationPercent.toStringAsFixed(1)}%, teto saudável R\$ ${s.card.healthyMaxAmount.toStringAsFixed(2)})',
-              )
-              .join('; ');
-
-      financialContext =
-          '[Contexto silencioso da conta de ${profile.firstName} — cite apenas os números que tiverem relação direta com a pergunta, sem listar indicadores fixos]\n'
-          'Renda mensal: R\$ ${effectiveIncome.toStringAsFixed(2)} | '
-          'Despesas no mês: R\$ ${metrics.totalExpense.toStringAsFixed(2)} (Fixas: R\$ ${metrics.fixedExpenses.toStringAsFixed(2)}, Variáveis: R\$ ${metrics.variableExpenses.toStringAsFixed(2)}) | '
-          'Saldo disponível: R\$ ${metrics.currentBalance.toStringAsFixed(2)} | '
-          'Boletos pendentes: R\$ ${pendingCashBills.toStringAsFixed(2)} | '
-          'Poupança atual: ${metrics.savingsRate.toStringAsFixed(1)}% (Meta: ${profile.savingsRateTarget.toStringAsFixed(0)}%) | '
-          'Comprometimento: ${metrics.incomeCommitment.toStringAsFixed(1)}% | '
-          'Reserva: ${metrics.formattedEmergencyMonths} | '
-          'Score: ${metrics.roundedScore}/100 (${metrics.scoreStatusLabel}) | '
-          'Ritmo diário: R\$ ${metrics.dailyBurnRate.toStringAsFixed(2)}/dia | '
-          'Projeção fim do mês: R\$ ${realisticProj.toStringAsFixed(2)} | '
-          'Cartões: $cardsInfo\n'
-          'ESTILO DE ATENDIMENTO: Seja ultra-curto, intuitivo e direto ao ponto (no máximo 2 frases curtas, até 35 palavras). '
-          'Passe apenas a informação essencial para responder à pergunta, sem textos longos e sem listar dados que não foram perguntados. '
-          'Só dê explicações longas se o usuário pedir explicitamente para detalhar.';
-    }
+    final financialContext = buildFinancialContext(
+      profile: profile,
+      metrics: metrics,
+      transactions: transactions,
+      bills: bills,
+      budgets: budgets,
+      cardSummaries: cardSummaries,
+      isCloudSession: hasCloudSession,
+      isEmailVerified: auth.isEmailVerified,
+      pendingSyncCount: pendingSyncCount,
+    );
 
     final remoteReply = await _postAgentChatWithFallback(
       message: sanitizedText,
@@ -994,12 +998,17 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
 
     final bool isOnline = remoteReply != null;
     final String replyText = remoteReply ??
-        _buildLocalFallbackReply(
+        buildLocalFallbackReply(
           sanitizedText,
           metrics,
           profile,
           bills: bills,
           cardSummaries: cardSummaries,
+          budgets: budgets,
+          transactions: transactions,
+          isCloudSession: hasCloudSession,
+          isEmailVerified: auth.isEmailVerified,
+          pendingSyncCount: pendingSyncCount,
         );
 
     state = state.copyWith(
@@ -1016,6 +1025,250 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
     );
   }
 
+  static String _fmtDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+
+  static String _fmtShortDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}';
+
+  static String _billDueUrgency(Bill bill, DateTime referenceDate) {
+    final days = bill.daysUntilDue(referenceDate);
+    if (days < 0) {
+      final abs = days.abs();
+      return 'Vencido há ${abs}d';
+    }
+    if (days == 0) return 'Vence hoje';
+    if (days == 1) return 'Vence amanhã';
+    return 'Vence em ${days}d';
+  }
+
+  /// Monta contexto estruturado da conta respeitando <= 1950 caracteres
+  /// (compatível com o limite do backend atual e em evolução) sem omitir
+  /// modo da conta, alertas, boletos em aberto, cartões, metas e lançamentos recentes.
+  @visibleForTesting
+  static String buildFinancialContext({
+    required UserProfile profile,
+    required FinancialMetrics metrics,
+    List<Transaction> transactions = const <Transaction>[],
+    List<Bill> bills = const <Bill>[],
+    List<LocalBudget> budgets = const <LocalBudget>[],
+    List<CreditCardUsageSummary> cardSummaries =
+        const <CreditCardUsageSummary>[],
+    bool isCloudSession = false,
+    bool isEmailVerified = false,
+    int pendingSyncCount = 0,
+    DateTime? referenceDate,
+  }) {
+    const int maxContextLength = 1950;
+    final now = referenceDate ?? DateTime.now();
+
+    final effectiveIncome = metrics.totalIncome > 0
+        ? metrics.totalIncome
+        : profile.monthlyBaseIncome;
+    final pendingCashBills =
+        BillCalculations.calculateTotalPendingCashOutflow(bills);
+    final pendingCardBills =
+        BillCalculations.calculateTotalCreditCardCharges(bills);
+    final realisticProj = metrics.realisticMonthEndProjection(
+      pendingMonthCashBills: pendingCashBills,
+      referenceDate: now,
+    );
+
+    final accountModeLabel = isCloudSession
+        ? 'Online (sincronizado na nuvem)'
+        : 'Offline / Local (somente neste dispositivo)';
+    final emailStatus = isEmailVerified ? 'verificado' : 'não verificado';
+    final emailAlertStatus = profile.emailBillNotifications
+        ? 'e-mail ativo'
+        : 'e-mail desativado';
+
+    final accountHeader =
+        '[Contexto da conta de ${profile.fullName} (${profile.email}) | Hoje: ${_fmtDate(now)}]\n'
+        'Conta/Modo: ${profile.accountLabel} | Modo: $accountModeLabel | '
+        'E-mail: $emailStatus | Pendências sync: $pendingSyncCount | '
+        'Alertas boletos: ${profile.reminderTime1} e ${profile.reminderTime2} ($emailAlertStatus) | '
+        'Renda base: ${_fmtBrl(profile.monthlyBaseIncome)} | Meta poupança: ${profile.savingsRateTarget.toStringAsFixed(0)}%';
+
+    final summaryLine =
+        'Resumo mês: Renda ${_fmtBrl(effectiveIncome)} | Despesas ${_fmtBrl(metrics.totalExpense)} '
+        '(Fixas ${_fmtBrl(metrics.fixedExpenses)}, Variáveis ${_fmtBrl(metrics.variableExpenses)}) | '
+        'Saldo ${_fmtBrl(metrics.currentBalance)} | Poupança ${metrics.savingsRate.toStringAsFixed(1)}% | '
+        'Comprometimento ${metrics.incomeCommitment.toStringAsFixed(1)}% | '
+        'Reserva ${metrics.formattedEmergencyMonths} (${metrics.emergencyReferenceSource} ${_fmtBrl(metrics.emergencyReferenceCost)}/mês) | '
+        'Score ${metrics.roundedScore}/100 (${metrics.scoreStatusLabel}) | '
+        'Burn Rate ${_fmtBrl(metrics.dailyBurnRate)}/dia | Projeção fim mês ${_fmtBrl(realisticProj)}';
+
+    final openBills = bills.where((b) => !b.isDeleted && !b.isPaid).toList()
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+    final billEntries = openBills.take(8).map((b) {
+      final tags = <String>[
+        if (b.isCreditCardCharge) 'Cartão',
+        if (b.isRecurring) 'Recorrente',
+      ];
+      final suffix = tags.isEmpty ? '' : ' [${tags.join(", ")}]';
+      return '${b.description}: ${_fmtBrl(b.amount)} (${_fmtDate(b.dueDate)} · ${_billDueUrgency(b, now)})$suffix';
+    }).toList();
+    final billsPrefix = openBills.isEmpty
+        ? 'Boletos em aberto: nenhum'
+        : 'Boletos em aberto (${openBills.length}, caixa ${_fmtBrl(pendingCashBills)}, cartão ${_fmtBrl(pendingCardBills)}): ';
+
+    final cardEntries = cardSummaries
+        .take(5)
+        .map(
+          (s) =>
+              '${s.card.name}: ${_fmtBrl(s.totalUsedAmount)}/${_fmtBrl(s.card.limitAmount)} '
+              '(${s.utilizationPercent.toStringAsFixed(0)}%, teto ${_fmtBrl(s.card.healthyMaxAmount)}, venc. dia ${s.card.dueDay})',
+        )
+        .toList();
+
+    final spentByCategory = calculateAdjustedMonthlySpendingByCategory(
+      transactions: transactions,
+      bills: bills,
+      referenceDate: now,
+    );
+    final budgetMap = <String, LocalBudget>{
+      for (final b in budgets) b.category.trim().toLowerCase(): b,
+    };
+    final orderedCategoryKeys = <String>{
+      ...budgetMap.keys,
+      ...spentByCategory.keys,
+    }.where((k) => k.isNotEmpty && k != 'renda').toList()
+      ..sort((a, b) =>
+          (spentByCategory[b] ?? 0.0).compareTo(spentByCategory[a] ?? 0.0));
+    final budgetEntries = orderedCategoryKeys.take(6).map((key) {
+      final budget = budgetMap[key];
+      final spent = spentByCategory[key] ?? 0.0;
+      final label = budget?.category ?? key;
+      if (budget != null && budget.limitAmount > 0) {
+        final pct = (spent / budget.limitAmount) * 100.0;
+        return '$label ${_fmtBrl(spent)}/${_fmtBrl(budget.limitAmount)} (${pct.toStringAsFixed(0)}%)';
+      }
+      return '$label ${_fmtBrl(spent)}';
+    }).toList();
+
+    final activeTxs = transactions.where((t) => !t.isDeleted).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+    final recentTxEntries = activeTxs.take(5).map((t) {
+      final sign = t.isIncome ? '+' : '-';
+      return '${_fmtShortDate(t.date)} ${t.description} ($sign${_fmtBrl(t.amount)}, ${t.category}/${t.paymentMethod})';
+    }).toList();
+
+    const instructionBlock =
+        'DIRETRIZ: Use sempre os dados reais acima; nunca dê resposta rasa se os itens estiverem listados. '
+        'Para valores únicos seja direto (1-2 frases). Para listas (boletos a vencer, modo/dados da conta, cartões, metas ou gastos), '
+        'detalhe os itens em bullets (•) com nome, data e valor exatos.';
+
+    String compose({
+      required int maxBills,
+      required int maxCards,
+      required int maxBudgets,
+      required int maxTxs,
+      bool includeSummary = true,
+    }) {
+      final sections = <String>[accountHeader];
+      if (openBills.isEmpty) {
+        sections.add(billsPrefix);
+      } else {
+        final slice = billEntries.take(maxBills).toList();
+        final extra = openBills.length - slice.length;
+        final moreNote = extra > 0 ? '; +$extra outro(s)' : '';
+        sections.add('$billsPrefix${slice.join("; ")}$moreNote');
+      }
+      if (includeSummary) {
+        sections.add(summaryLine);
+      }
+      if (cardEntries.isEmpty) {
+        sections.add('Cartões: nenhum cadastrado');
+      } else if (maxCards > 0) {
+        sections.add('Cartões: ${cardEntries.take(maxCards).join("; ")}');
+      }
+      if (budgetEntries.isNotEmpty && maxBudgets > 0) {
+        sections.add(
+          'Categorias/Metas do mês: ${budgetEntries.take(maxBudgets).join("; ")}',
+        );
+      }
+      if (recentTxEntries.isNotEmpty && maxTxs > 0) {
+        sections.add(
+          'Últimos lançamentos: ${recentTxEntries.take(maxTxs).join("; ")}',
+        );
+      }
+      sections.add(instructionBlock);
+      return sections.join('\n');
+    }
+
+    int bCount = billEntries.length;
+    int cCount = cardEntries.length;
+    int mCount = budgetEntries.length;
+    int tCount = recentTxEntries.length;
+    bool withSummary = true;
+
+    String result = compose(
+      maxBills: bCount,
+      maxCards: cCount,
+      maxBudgets: mCount,
+      maxTxs: tCount,
+      includeSummary: withSummary,
+    );
+
+    // Compactação progressiva garantindo <= 1950 chars preservando conta/modo e boletos prioritários
+    while (result.length > maxContextLength && tCount > 0) {
+      tCount--;
+      result = compose(
+        maxBills: bCount,
+        maxCards: cCount,
+        maxBudgets: mCount,
+        maxTxs: tCount,
+        includeSummary: withSummary,
+      );
+    }
+    while (result.length > maxContextLength && mCount > 0) {
+      mCount--;
+      result = compose(
+        maxBills: bCount,
+        maxCards: cCount,
+        maxBudgets: mCount,
+        maxTxs: tCount,
+        includeSummary: withSummary,
+      );
+    }
+    while (result.length > maxContextLength && cCount > 1) {
+      cCount--;
+      result = compose(
+        maxBills: bCount,
+        maxCards: cCount,
+        maxBudgets: mCount,
+        maxTxs: tCount,
+        includeSummary: withSummary,
+      );
+    }
+    while (result.length > maxContextLength && bCount > 2) {
+      bCount--;
+      result = compose(
+        maxBills: bCount,
+        maxCards: cCount,
+        maxBudgets: mCount,
+        maxTxs: tCount,
+        includeSummary: withSummary,
+      );
+    }
+    if (result.length > maxContextLength) {
+      result = compose(
+        maxBills: math.min(2, bCount),
+        maxCards: math.min(1, cCount),
+        maxBudgets: 0,
+        maxTxs: 0,
+        includeSummary: true,
+      );
+    }
+    if (result.length > maxContextLength) {
+      final availableForBody =
+          math.max(0, maxContextLength - instructionBlock.length - 5);
+      final body = result.substring(0, math.min(availableForBody, result.length));
+      return '$body\n$instructionBlock';
+    }
+    return result;
+  }
+
   static String _fmtBrl(double value) {
     final abs = value.abs();
     final parts = abs.toStringAsFixed(2).split('.');
@@ -1027,20 +1280,148 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
     return '$prefix$intPart,${parts[1]}';
   }
 
-  static String _buildLocalFallbackReply(
+  @visibleForTesting
+  static String buildLocalFallbackReply(
     String prompt,
     FinancialMetrics? metrics,
     UserProfile profile, {
     List<Bill> bills = const <Bill>[],
     List<CreditCardUsageSummary> cardSummaries =
         const <CreditCardUsageSummary>[],
+    List<LocalBudget> budgets = const <LocalBudget>[],
+    List<Transaction> transactions = const <Transaction>[],
+    bool isCloudSession = false,
+    bool isEmailVerified = false,
+    int pendingSyncCount = 0,
+    DateTime? referenceDate,
   }) {
     final lower = prompt.trim().toLowerCase();
+    final now = referenceDate ?? DateTime.now();
 
     if (RegExp(
       r'^(oi+|ol[aá]+|opa|e\s*a[ií]|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem|quem\s+[eé]\s+voc[eê]|o\s+que\s+voc[eê]\s+faz|como\s+funciona)\b',
     ).hasMatch(lower)) {
       return 'Olá, **${profile.firstName}**! Sou o **Fibo**. Qual dúvida financeira vamos resolver agora?';
+    }
+
+    final pendingCashBills =
+        BillCalculations.calculateTotalPendingCashOutflow(bills);
+    final pendingCardBills =
+        BillCalculations.calculateTotalCreditCardCharges(bills);
+
+    // 1. Boletos e Vencimentos (avaliado ANTES de conta/transações para atender "quais contas vão vencer?" mesmo com 0 transações)
+    if (lower.contains('boleto') ||
+        lower.contains('venc') ||
+        lower.contains('contas a pagar') ||
+        lower.contains('a pagar') ||
+        (lower.contains('conta') &&
+            (lower.contains('pagar') ||
+                lower.contains('vencer') ||
+                lower.contains('atras') ||
+                lower.contains('proxim')))) {
+      final openBills = bills.where((b) => !b.isDeleted && !b.isPaid).toList()
+        ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+      if (openBills.isEmpty) {
+        return '✅ **Nenhum boleto pendente** no momento.';
+      }
+      final lines = openBills.take(6).map((b) {
+        final originTag = b.isCreditCardCharge ? ' · Cartão' : '';
+        return '• **${b.description}** — **${_fmtBrl(b.amount)}** (vence ${_fmtDate(b.dueDate)} · ${_billDueUrgency(b, now)}$originTag)';
+      }).toList();
+      final extraNote = openBills.length > 6
+          ? '\n• ... e mais **${openBills.length - 6} boleto(s)**.'
+          : '';
+      return '### Boletos em aberto (${openBills.length})\n'
+          '${lines.join('\n')}$extraNote\n'
+          '💡 Total em caixa: **${_fmtBrl(pendingCashBills)}**${pendingCardBills > 0 ? " | No cartão: **${_fmtBrl(pendingCardBills)}**" : ""}.';
+    }
+
+    // 2. Modo da Conta, Sincronização, Lembretes e Perfil (avaliado mesmo com 0 transações)
+    if (lower.contains('modo') ||
+        lower.contains('perfil') ||
+        lower.contains('sincroniz') ||
+        lower.contains('offline') ||
+        lower.contains('online') ||
+        lower.contains('nuvem') ||
+        lower.contains('lembrete') ||
+        lower.contains('alerta') ||
+        lower.contains('notifica') ||
+        lower.contains('configura') ||
+        lower.contains('verificad') ||
+        lower.contains('minha conta') ||
+        lower.contains('dados da conta') ||
+        lower.contains('tipo de conta') ||
+        lower.contains('status da conta')) {
+      final modeText = isCloudSession
+          ? '**Online (sincronizado na nuvem)**'
+          : '**Offline / Local (somente neste dispositivo)**';
+      final emailText =
+          isEmailVerified ? 'E-mail verificado ✅' : 'E-mail pendente de verificação';
+      final syncText = pendingSyncCount == 0
+          ? 'Tudo sincronizado (0 pendências)'
+          : '**$pendingSyncCount** item(ns) pendente(s) de sincronização';
+      final mailAlertText = profile.emailBillNotifications
+          ? 'ativos para **${profile.email}**'
+          : 'desativados (apenas no app)';
+      return '### Conta & Modo Atual\n'
+          '• **Modo:** $modeText (${profile.accountLabel})\n'
+          '• **Titular:** **${profile.fullName}** (${profile.email} · $emailText)\n'
+          '• **Sincronização:** $syncText\n'
+          '• **Alertas de boletos:** **${profile.reminderTime1}** e **${profile.reminderTime2}** ($mailAlertText)\n'
+          '• **Renda base:** **${_fmtBrl(profile.monthlyBaseIncome)}** | **Meta poupança:** **${profile.savingsRateTarget.toStringAsFixed(0)}%**';
+    }
+
+    // 3. Cartões (disponível mesmo sem transações lançadas)
+    if (lower.contains('cartão') ||
+        lower.contains('cartao') ||
+        lower.contains('limite') ||
+        lower.contains('fatura')) {
+      if (cardSummaries.isEmpty) {
+        return 'Nenhum cartão cadastrado ainda. Adicione o seu em **Planejamento > Cartões** para monitorar o limite.';
+      }
+      final lines = cardSummaries.take(4).map((s) {
+        final statusEmoji = s.isAboveHealthyCeiling ? '⚠️' : '✅';
+        return '• **${s.card.name}:** **${_fmtBrl(s.totalUsedAmount)}** / **${_fmtBrl(s.card.limitAmount)}** (**${s.utilizationPercent.toStringAsFixed(0)}%** · venc. dia ${s.card.dueDay}) $statusEmoji';
+      }).toList();
+      final main = cardSummaries.first;
+      return '### Cartões (${cardSummaries.length})\n'
+          '${lines.join('\n')}\n'
+          '${main.isAboveHealthyCeiling ? "⚠️ **${main.card.name}** passou do teto saudável de **${main.card.targetMaxPercent.toStringAsFixed(0)}%**." : "💡 Restam **${_fmtBrl(main.remainingHealthyMargin)}** dentro da faixa saudável no cartão principal."}';
+    }
+
+    // 4. Orçamentos e Metas por Categoria (disponível mesmo sem transações lançadas)
+    if (lower.contains('orçamento') ||
+        lower.contains('orcamento') ||
+        lower.contains('meta') ||
+        lower.contains('categoria') ||
+        lower.contains('teto')) {
+      final spentByCategory = calculateAdjustedMonthlySpendingByCategory(
+        transactions: transactions,
+        bills: bills,
+        referenceDate: now,
+      );
+      if (budgets.isEmpty && spentByCategory.isEmpty) {
+        return 'Você ainda não definiu metas por categoria. Crie em **Planejamento > Orçamentos & Metas**.';
+      }
+      final budgetMap = <String, LocalBudget>{
+        for (final b in budgets) b.category.trim().toLowerCase(): b,
+      };
+      final keys = <String>{...budgetMap.keys, ...spentByCategory.keys}
+          .where((k) => k.isNotEmpty && k != 'renda')
+          .toList()
+        ..sort((a, b) =>
+            (spentByCategory[b] ?? 0.0).compareTo(spentByCategory[a] ?? 0.0));
+      final lines = keys.take(6).map((key) {
+        final b = budgetMap[key];
+        final spent = spentByCategory[key] ?? 0.0;
+        final label = b?.category ?? key;
+        if (b != null && b.limitAmount > 0) {
+          final pct = (spent / b.limitAmount) * 100.0;
+          return '• **$label:** **${_fmtBrl(spent)}** de **${_fmtBrl(b.limitAmount)}** (**${pct.toStringAsFixed(0)}%**)';
+        }
+        return '• **$label:** **${_fmtBrl(spent)}**';
+      }).toList();
+      return '### Categorias & Metas do Mês\n${lines.join('\n')}';
     }
 
     if (metrics == null || !metrics.hasTransactions) {
@@ -1050,12 +1431,10 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
     final effectiveIncome = metrics.totalIncome > 0
         ? metrics.totalIncome
         : profile.monthlyBaseIncome;
-    final pendingCashBills =
-        BillCalculations.calculateTotalPendingCashOutflow(bills);
     final realisticProj = metrics.realisticMonthEndProjection(
       pendingMonthCashBills: pendingCashBills,
+      referenceDate: now,
     );
-    final now = DateTime.now();
     final totalDays = DateTime(now.year, now.month + 1, 0).day;
     final remainingDays = math.max(1, totalDays - now.day);
     final ceiling =
@@ -1066,16 +1445,36 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
     );
     final dailySuggested = remainingAllowance / remainingDays;
 
-    // 1. Pedido explícito de detalhes
+    // 5. Pedido explícito de detalhes
     if (lower.contains('complet') ||
         lower.contains('detalh') ||
         lower.contains('passo a passo')) {
       return '• **Saldo:** ${_fmtBrl(metrics.currentBalance)} | **Score:** ${metrics.roundedScore}/100\n'
           '• **Mês:** ${_fmtBrl(effectiveIncome)} (renda) vs. ${_fmtBrl(metrics.totalExpense)} (gastos)\n'
+          '• **Boletos pendentes:** ${_fmtBrl(pendingCashBills)} | **Modo:** ${isCloudSession ? "Online (nuvem)" : "Offline/Local"}\n'
           '• **Meta diária:** até **${_fmtBrl(dailySuggested)}/dia** nos próximos $remainingDays dias.';
     }
 
-    // 2. Simulação de compra ("posso gastar X?")
+    // 6. Maiores gastos / lançamentos recentes
+    if (lower.contains('gastei') ||
+        lower.contains('onde') ||
+        lower.contains('despesa') ||
+        lower.contains('lançamento') ||
+        lower.contains('lancamento') ||
+        lower.contains('recente') ||
+        lower.contains('extrato')) {
+      final activeTxs = transactions.where((t) => !t.isDeleted).toList()
+        ..sort((a, b) => b.date.compareTo(a.date));
+      final lines = activeTxs.take(5).map((t) {
+        final sign = t.isIncome ? '+' : '-';
+        return '• **${t.description}** — **$sign${_fmtBrl(t.amount)}** (${_fmtShortDate(t.date)} · ${t.category})';
+      }).toList();
+      if (lines.isNotEmpty) {
+        return '### Últimos Lançamentos\n${lines.join('\n')}\n💡 Total de despesas no mês: **${_fmtBrl(metrics.totalExpense)}**.';
+      }
+    }
+
+    // 7. Simulação de compra ("posso gastar X?")
     final numberMatch = RegExp(r'(\d+(?:[.,]\d{1,2})?)').firstMatch(lower);
     if ((lower.contains('gastar') ||
             lower.contains('comprar') ||
@@ -1094,38 +1493,14 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
       }
     }
 
-    // 3. Cartões
-    if (lower.contains('cartão') ||
-        lower.contains('cartao') ||
-        lower.contains('limite') ||
-        lower.contains('fatura')) {
-      if (cardSummaries.isEmpty) {
-        return 'Nenhum cartão cadastrado ainda. Adicione o seu em **Planejamento > Cartões** para monitorar o limite.';
-      }
-      final main = cardSummaries.first;
-      return '💳 **${main.card.name}:** usado **${_fmtBrl(main.totalUsedAmount)}** de **${_fmtBrl(main.card.limitAmount)}** (**${main.utilizationPercent.toStringAsFixed(0)}%**).\n'
-          '${main.isAboveHealthyCeiling ? "⚠️ Acima do teto saudável de ${main.card.targetMaxPercent.toStringAsFixed(0)}%." : "✅ Restam **${_fmtBrl(main.remainingHealthyMargin)}** dentro da faixa saudável."}';
-    }
-
-    // 4. Boletos
-    if (lower.contains('boleto') ||
-        lower.contains('vencimento') ||
-        lower.contains('conta')) {
-      final openBills = bills.where((b) => !b.isPaid).toList();
-      if (openBills.isEmpty) {
-        return '✅ **Nenhum boleto pendente** no momento.';
-      }
-      return '📄 Você tem **${openBills.length} boleto(s)** em aberto somando **${_fmtBrl(pendingCashBills)}** (saldo atual: **${_fmtBrl(metrics.currentBalance)}**).';
-    }
-
-    // 5. Burn Rate / Ritmo
+    // 8. Burn Rate / Ritmo
     if (lower.contains('burn') || lower.contains('ritmo')) {
       final withinCeiling = ceiling > 0 && realisticProj <= ceiling;
       return '${withinCeiling ? "✅ **Ritmo controlado:**" : "⚠️ **Ritmo elevado:**"} **${_fmtBrl(metrics.dailyBurnRate)}/dia** (projeção de **${_fmtBrl(realisticProj)}** no mês).\n'
           '${effectiveIncome > 0 ? "💡 Gaste até **${_fmtBrl(dailySuggested)}/dia** nos próximos $remainingDays dias." : "💡 Defina sua Renda Base na aba Mais para ver seu limite diário."}';
     }
 
-    // 6. Poupança
+    // 9. Poupança
     if (lower.contains('poupan') ||
         lower.contains('economia') ||
         lower.contains('economizar')) {
@@ -1143,12 +1518,12 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
           '💡 Limite gastos variáveis a **${_fmtBrl(dailySuggested)}/dia** para bater a meta.';
     }
 
-    // 7. Reserva de Emergência
+    // 10. Reserva de Emergência
     if (lower.contains('reserva') || lower.contains('emerg')) {
       return '🛡️ **Reserva atual:** **${_fmtBrl(metrics.currentBalance)}**, cobrindo **${metrics.formattedEmergencyMonths}** dos seus custos (meta ideal: **6 meses**).';
     }
 
-    // 8. Resumo curto padrão
+    // 11. Resumo curto padrão
     return '📊 **Saldo:** **${_fmtBrl(metrics.currentBalance)}** | **Gastos no mês:** **${_fmtBrl(metrics.totalExpense)}** (${effectiveIncome > 0 ? "limite seguro: **${_fmtBrl(dailySuggested)}/dia**" : "Score **${metrics.roundedScore}/100**"}).';
   }
 }
