@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/services/bill_notification_service.dart';
 import '../../../../core/services/csv_export_service.dart';
+import '../../../../core/services/native_bill_notification_helper.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../auth/domain/auth_provider.dart';
 import '../../../auth/presentation/screens/login_screen.dart';
@@ -855,6 +856,31 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                   },
                 ),
               ),
+              if (!kIsWeb) ...[
+                const Divider(color: AppTheme.cardBorder, height: 1),
+                _SettingsTile(
+                  key: const Key('more_setting_test_bill_notification'),
+                  icon: Icons.notifications_active_outlined,
+                  title: 'Testar notificação em segundo plano',
+                  subtitle:
+                      'Agenda um alerta real em 5s para testar com o app minimizado',
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    ref
+                        .read(billNotificationServiceProvider.notifier)
+                        .resyncNativeReminders();
+                    final result = await NativeBillNotificationHelper
+                        .scheduleTestNotification();
+                    if (!mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(result.message),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+                ),
+              ],
             ],
           ),
         ),

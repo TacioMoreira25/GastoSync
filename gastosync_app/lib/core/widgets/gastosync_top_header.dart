@@ -1472,7 +1472,7 @@ class FiboChatNotifier extends Notifier<FiboChatState> {
         lower.contains('limite') ||
         lower.contains('fatura')) {
       if (cardSummaries.isEmpty) {
-        return 'Nenhum cartão cadastrado ainda. Adicione o seu em **${isSimplified ? "Dashboard > Cartões" : "Planejamento > Cartões"}** para monitorar o limite.';
+        return 'Nenhum cartão cadastrado ainda. Adicione o seu em **Transações > Cartões** para monitorar o limite.';
       }
       final lines = cardSummaries.take(4).map((s) {
         final statusEmoji = s.isAboveHealthyCeiling ? '⚠️' : '✅';

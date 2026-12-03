@@ -10,6 +10,7 @@ import '../../features/settings/presentation/screens/more_screen.dart';
 import '../../features/transactions/presentation/controllers/transactions_controller.dart';
 import '../../features/transactions/presentation/screens/transactions_screen.dart';
 import '../../features/transactions/presentation/widgets/manual_transaction_form_modal.dart';
+import '../services/bill_notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/gastosync_top_header.dart';
 
@@ -212,83 +213,128 @@ class ScaffoldWithAdaptiveNavigation extends ConsumerWidget {
         : '$pendingCount pendente${pendingCount > 1 ? "s" : ""}';
 
     if (isDesktop) {
-      return Scaffold(
+      return _BillRemindersLifecycleWatcher(
+        child: Scaffold(
+          backgroundColor: AppTheme.backgroundLight,
+          body: Row(
+            children: [
+              _GastoSyncWebSidebar(
+                selectedIndex: currentIndex,
+                onDestinationSelected: _onDestinationSelected,
+                onCardsTap: null,
+                onNewTransactionTap: () =>
+                    ManualTransactionFormModal.show(context),
+                onLogoutTap: () {
+                  navigationShell.goBranch(0);
+                  ref.read(authProvider.notifier).logout();
+                },
+                profile: profile,
+                pendingCount: pendingCount,
+              ),
+              Expanded(
+                child: Column(
+                  children: [
+                    GastoSyncWebTopBar(
+                      title: activeTab.headerTitle ?? 'Olá, ${profile.firstName}',
+                      subtitle: (currentIndex == 0 && profile.isSimplifiedMode)
+                          ? 'Resumo de contas, boletos e faturas do mês'
+                          : activeTab.headerSubtitle,
+                      syncStatusLabel: syncLabel,
+                      onAvatarTap: () => _onDestinationSelected(3),
+                    ),
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(child: navigationShell),
+                          const Positioned(
+                            right: 24,
+                            bottom: 24,
+                            child: GastoSyncAiFloatingButton(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return _BillRemindersLifecycleWatcher(
+      child: Scaffold(
         backgroundColor: AppTheme.backgroundLight,
-        body: Row(
+        body: Column(
           children: [
-            _GastoSyncWebSidebar(
-              selectedIndex: currentIndex,
-              onDestinationSelected: _onDestinationSelected,
-              onCardsTap: null,
-              onNewTransactionTap: () => ManualTransactionFormModal.show(context),
-              onLogoutTap: () {
-                navigationShell.goBranch(0);
-                ref.read(authProvider.notifier).logout();
-              },
-              profile: profile,
-              pendingCount: pendingCount,
+            GastoSyncMobileHeader(
+              eyebrow: activeTab.eyebrow,
+              title: activeTab.headerTitle,
+              onAvatarTap: () => _onDestinationSelected(3),
             ),
             Expanded(
-              child: Column(
+              child: Stack(
                 children: [
-                  GastoSyncWebTopBar(
-                    title: activeTab.headerTitle ?? 'Olá, ${profile.firstName}',
-                    subtitle: (currentIndex == 0 && profile.isSimplifiedMode)
-                        ? 'Resumo de contas, boletos e faturas do mês'
-                        : activeTab.headerSubtitle,
-                    syncStatusLabel: syncLabel,
-                    onAvatarTap: () => _onDestinationSelected(3),
-                  ),
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(child: navigationShell),
-                        const Positioned(
-                          right: 24,
-                          bottom: 24,
-                          child: GastoSyncAiFloatingButton(),
-                        ),
-                      ],
-                    ),
+                  Positioned.fill(child: navigationShell),
+                  const Positioned(
+                    right: 16,
+                    bottom: 20,
+                    child: GastoSyncAiFloatingButton(),
                   ),
                 ],
               ),
             ),
           ],
         ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundLight,
-      body: Column(
-        children: [
-          GastoSyncMobileHeader(
-            eyebrow: activeTab.eyebrow,
-            title: activeTab.headerTitle,
-            onAvatarTap: () => _onDestinationSelected(3),
-          ),
-          Expanded(
-            child: Stack(
-              children: [
-                Positioned.fill(child: navigationShell),
-                const Positioned(
-                  right: 16,
-                  bottom: 20,
-                  child: GastoSyncAiFloatingButton(),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: _GastoSyncMobileBottomBar(
-        selectedIndex: currentIndex,
-        isSimplifiedMode: profile.isSimplifiedMode,
-        onDestinationSelected: _onDestinationSelected,
-        onAddPressed: () => ManualTransactionFormModal.show(context),
+        bottomNavigationBar: _GastoSyncMobileBottomBar(
+          selectedIndex: currentIndex,
+          isSimplifiedMode: profile.isSimplifiedMode,
+          onDestinationSelected: _onDestinationSelected,
+          onAddPressed: () => ManualTransactionFormModal.show(context),
+        ),
       ),
     );
+  }
+}
+
+class _BillRemindersLifecycleWatcher extends ConsumerStatefulWidget {
+  const _BillRemindersLifecycleWatcher({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_BillRemindersLifecycleWatcher> createState() =>
+      _BillRemindersLifecycleWatcherState();
+}
+
+class _BillRemindersLifecycleWatcherState
+    extends ConsumerState<_BillRemindersLifecycleWatcher> {
+  AppLifecycleListener? _lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        if (!mounted) return;
+        ref
+            .read(billNotificationServiceProvider.notifier)
+            .resyncNativeReminders();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(billNotificationServiceProvider);
+    return widget.child;
   }
 }
 

@@ -120,18 +120,10 @@ class BillNotificationService extends Notifier<BillNotificationState> {
     final bills = billsAsync.value;
     if (bills != null) {
       Future.microtask(() {
-        final summary = summarizeActionableBills(bills);
-        final currencyFmt =
-            NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-        unawaited(
-          NativeBillNotificationHelper.scheduleDailyBillReminders(
-            reminderTime1: profile.reminderTime1,
-            reminderTime2: profile.reminderTime2,
-            actionableCount: summary.totalActionableCount,
-            summaryBody: summary.hasActionableBills
-                ? _buildAlertMessage(summary, currencyFmt)
-                : '',
-          ),
+        if (!ref.mounted) return;
+        resyncNativeReminders(
+          profile: profile,
+          bills: bills,
         );
         if (bills.isNotEmpty) {
           evaluateAndDispatchIfDue(
@@ -143,6 +135,111 @@ class BillNotificationService extends Notifier<BillNotificationState> {
     }
 
     return const BillNotificationState();
+  }
+
+  /// Recalcula e sincroniza os próximos lembretes nativos com o Android AlarmManager,
+  /// garantindo entrega em segundo plano mesmo para boletos que entram na janela em dias futuros.
+  void resyncNativeReminders({
+    UserProfile? profile,
+    List<Bill>? bills,
+    DateTime? now,
+  }) {
+    final UserProfile effectiveProfile =
+        profile ?? ref.read(userProfileProvider);
+    final List<Bill> effectiveBills =
+        bills ?? ref.read(watchBillsProvider).value ?? const <Bill>[];
+    final scheduledReminders = buildScheduledBillReminders(
+      bills: effectiveBills,
+      reminderTime1: effectiveProfile.reminderTime1,
+      reminderTime2: effectiveProfile.reminderTime2,
+      now: now,
+    );
+    unawaited(
+      NativeBillNotificationHelper.scheduleBillReminders(scheduledReminders),
+    );
+  }
+
+  /// Gera a agenda determinística dos próximos lembretes (até `horizonDays` e `maxScheduledSlots`)
+  /// avaliando quais boletos estarão vencidos ou a <= 3 dias do vencimento em cada data/turno.
+  static List<ScheduledBillReminder> buildScheduledBillReminders({
+    required List<Bill> bills,
+    required String reminderTime1,
+    required String reminderTime2,
+    DateTime? now,
+    int horizonDays = 60,
+    int maxScheduledSlots = 32,
+  }) {
+    final activeBills = bills
+        .where((bill) => !bill.isPaid && bill.deletedAt == null)
+        .toList();
+    if (activeBills.isEmpty || maxScheduledSlots <= 0) {
+      return const <ScheduledBillReminder>[];
+    }
+
+    final norm1 = normalizeTimeOrFallback(reminderTime1, '09:00');
+    final norm2 = normalizeTimeOrFallback(reminderTime2, '18:00');
+    final min1 = parseMinutesFromMidnight(norm1) ?? (9 * 60);
+    final min2 = parseMinutesFromMidnight(norm2) ?? (18 * 60);
+
+    final rawShifts = <({String time, int minutes})>[
+      (time: norm1, minutes: min1),
+      (time: norm2, minutes: min2),
+    ]..sort((a, b) => a.minutes.compareTo(b.minutes));
+
+    final uniqueShifts = <({String time, int minutes, int shiftNumber})>[];
+    for (final shift in rawShifts) {
+      if (uniqueShifts.any((item) => item.minutes == shift.minutes)) continue;
+      uniqueShifts.add((
+        time: shift.time,
+        minutes: shift.minutes,
+        shiftNumber: uniqueShifts.length + 1,
+      ));
+    }
+
+    final refNow = now ?? DateTime.now();
+    final currencyFmt = NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
+    final scheduled = <ScheduledBillReminder>[];
+
+    for (var dayOffset = 0; dayOffset <= horizonDays; dayOffset++) {
+      final day = DateTime(refNow.year, refNow.month, refNow.day + dayOffset);
+      final dateKey =
+          '${day.year.toString().padLeft(4, '0')}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+
+      for (final shift in uniqueShifts) {
+        final hour = shift.minutes ~/ 60;
+        final minute = shift.minutes % 60;
+        final scheduledAt = DateTime(day.year, day.month, day.day, hour, minute);
+        if (!scheduledAt.isAfter(refNow)) continue;
+
+        final summary = summarizeActionableBills(
+          activeBills,
+          now: scheduledAt,
+        );
+        if (!summary.hasActionableBills) continue;
+
+        final window = BillReminderShiftWindow(
+          dateKey: dateKey,
+          shiftNumber: shift.shiftNumber,
+          configuredTime: shift.time,
+          scheduledMinutes: shift.minutes,
+        );
+
+        scheduled.add(
+          ScheduledBillReminder(
+            id: 1100 + scheduled.length,
+            scheduledAt: scheduledAt,
+            title: _buildAlertTitle(summary, window),
+            body: _buildAlertMessage(summary, currencyFmt),
+          ),
+        );
+
+        if (scheduled.length >= maxScheduledSlots) {
+          return scheduled;
+        }
+      }
+    }
+
+    return scheduled;
   }
 
   void _startPeriodicChecker() {
@@ -359,14 +456,17 @@ class BillNotificationService extends Notifier<BillNotificationState> {
     // Aciona feedback sonoro/háptico nativo do dispositivo/navegador
     _triggerDeviceAlertSound();
 
-    // Dispara notificação nativa na barra do Android (visível mesmo em segundo plano)
-    unawaited(
-      NativeBillNotificationHelper.showImmediateAlert(
-        id: 2000 + effectiveWindow.shiftNumber,
-        title: title,
-        body: message,
-      ),
-    );
+    // Dispara notificação nativa imediata apenas em disparo manual explícito;
+    // os disparos automáticos em segundo plano são entregues pelo AlarmManager (zonedSchedule).
+    if (forceDispatch) {
+      unawaited(
+        NativeBillNotificationHelper.showImmediateAlert(
+          id: 2000 + effectiveWindow.shiftNumber,
+          title: title,
+          body: message,
+        ),
+      );
+    }
 
     // Publica o alerta de turno na Central de Notificações do GastoSync
     ref.read(notificationsControllerProvider.notifier).pushCustomNotification(
@@ -388,7 +488,7 @@ class BillNotificationService extends Notifier<BillNotificationState> {
     return true;
   }
 
-  String _buildAlertTitle(
+  static String _buildAlertTitle(
     BillAlertSummary summary,
     BillReminderShiftWindow window,
   ) {
@@ -413,7 +513,7 @@ class BillNotificationService extends Notifier<BillNotificationState> {
         : 'Lembrete (${window.configuredTime}): $count boletos vencem nos próximos 3 dias';
   }
 
-  String _buildAlertMessage(
+  static String _buildAlertMessage(
     BillAlertSummary summary,
     NumberFormat currencyFmt,
   ) {

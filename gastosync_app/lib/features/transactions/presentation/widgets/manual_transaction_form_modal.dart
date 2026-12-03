@@ -15,6 +15,7 @@ import '../../../settings/domain/models/user_profile.dart';
 import '../../domain/models/bill.dart';
 import '../../domain/models/transaction.dart';
 import '../controllers/transactions_controller.dart';
+import 'credit_card_form_modal.dart';
 
 class ManualTransactionFormModal extends ConsumerStatefulWidget {
   const ManualTransactionFormModal({
@@ -98,6 +99,8 @@ class _ManualTransactionFormModalState
   final _descriptionController = TextEditingController();
   final _amountController = TextEditingController();
   final _barcodeController = TextEditingController();
+  late final TextEditingController _billInstallmentsController;
+  late final TextEditingController _creditInstallmentsController;
 
   TransactionType _selectedType = TransactionType.expense;
   bool _isBillMode = false;
@@ -186,6 +189,12 @@ class _ManualTransactionFormModalState
   @override
   void initState() {
     super.initState();
+    _billInstallmentsController = TextEditingController(
+      text: '$_billInstallmentsCount',
+    );
+    _creditInstallmentsController = TextEditingController(
+      text: '$_creditInstallmentsCount',
+    );
     _amountController.addListener(_onAmountChanged);
     final initialBill = widget.initialBill;
     final initialTx = widget.initialTransaction;
@@ -249,7 +258,19 @@ class _ManualTransactionFormModalState
     _descriptionController.dispose();
     _amountController.dispose();
     _barcodeController.dispose();
+    _billInstallmentsController.dispose();
+    _creditInstallmentsController.dispose();
     super.dispose();
+  }
+
+  void _syncInstallmentController(TextEditingController controller, int value) {
+    final text = '$value';
+    if (controller.text != text) {
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
   }
 
   Future<void> _pasteBarcodeFromClipboard() async {
@@ -462,139 +483,18 @@ class _ManualTransactionFormModalState
   }
 
   Future<void> _promptNewCreditCard() async {
-    final nameCtrl = TextEditingController(text: '');
-    final limitCtrl = TextEditingController(text: '1500,00');
-    final dueDayCtrl = TextEditingController(text: '10');
-    String? nameError;
-    String? limitError;
-
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: AppTheme.cardSurface,
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          title: const Text('Novo Cartão de Crédito'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  autofocus: true,
-                  onChanged: (_) {
-                    if (nameError != null) {
-                      setDialogState(() => nameError = null);
-                    }
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Nome / Apelido do Cartão',
-                    hintText: 'Ex: Nubank, Itaú, Inter...',
-                    errorText: nameError,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: limitCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  onChanged: (_) {
-                    if (limitError != null) {
-                      setDialogState(() => limitError = null);
-                    }
-                  },
-                  decoration: InputDecoration(
-                    labelText: 'Limite Total do Cartão (R\$)',
-                    hintText: 'Ex: 1500,00',
-                    errorText: limitError,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: dueDayCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Dia de Vencimento da Fatura (1 a 31)',
-                    hintText: 'Ex: 10',
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final trimmedName = nameCtrl.text.trim();
-                final rawLimit = limitCtrl.text.trim();
-                final parsedLimit = rawLimit.contains(',')
-                    ? double.tryParse(
-                        rawLimit.replaceAll('.', '').replaceAll(',', '.'),
-                      )
-                    : double.tryParse(rawLimit);
-
-                if (trimmedName.isEmpty) {
-                  setDialogState(() {
-                    nameError = 'Informe o nome do cartão.';
-                  });
-                  return;
-                }
-                if (parsedLimit == null || parsedLimit <= 0) {
-                  setDialogState(() {
-                    limitError = 'Informe um limite maior que zero.';
-                  });
-                  return;
-                }
-                Navigator.of(ctx).pop(true);
-              },
-              child: const Text('Salvar Cartão'),
-            ),
-          ],
+    final result = await CreditCardFormModal.show(context);
+    if (result != null && !result.deleted && mounted) {
+      setState(() {
+        _selectedCreditCardUuid = result.clientUuid;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Cartão "${result.name}" salvo e selecionado!'),
+          backgroundColor: AppTheme.emeraldDeep,
+          behavior: SnackBarBehavior.floating,
         ),
-      ),
-    );
-
-    if (created == true && mounted) {
-      final name = nameCtrl.text.trim();
-      final rawLimit = limitCtrl.text.trim();
-      final limit = (rawLimit.contains(',')
-              ? double.tryParse(
-                  rawLimit.replaceAll('.', '').replaceAll(',', '.'),
-                )
-              : double.tryParse(rawLimit)) ??
-          1500.0;
-      final dueDay = (int.tryParse(dueDayCtrl.text.trim()) ?? 10).clamp(1, 31);
-      final newUuid = AppDatabase.generateClientUuid();
-      final userEmail = ref.read(userProfileProvider).email;
-
-      if (name.isNotEmpty && limit > 0) {
-        await ref.read(transactionsControllerProvider).upsertCreditCard(
-              clientUuid: newUuid,
-              userEmail: userEmail,
-              name: name,
-              limitAmount: limit,
-              targetMinPercent: 50.0,
-              targetMaxPercent: 80.0,
-              dueDay: dueDay,
-              isPrimary: false,
-            );
-        if (mounted) {
-          setState(() {
-            _selectedCreditCardUuid = newUuid;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Cartão "$name" salvo e selecionado!'),
-              backgroundColor: AppTheme.emeraldDeep,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
-      }
+      );
     }
   }
 
@@ -952,6 +852,7 @@ class _ManualTransactionFormModalState
     required int minCount,
     required int maxCount,
     required bool isBusy,
+    required TextEditingController countController,
     required ValueChanged<int> onCountChanged,
   }) {
     final parsedAmount =
@@ -1001,14 +902,18 @@ class _ManualTransactionFormModalState
                 visualDensity: VisualDensity.compact,
                 onPressed: isBusy || safeCount <= minCount
                     ? null
-                    : () => onCountChanged(safeCount - 1),
+                    : () {
+                        final next = (safeCount - 1).clamp(minCount, maxCount);
+                        _syncInstallmentController(countController, next);
+                        onCountChanged(next);
+                      },
                 icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
               ),
               SizedBox(
                 width: 62,
                 child: TextFormField(
                   key: const Key('installment_count_input'),
-                  initialValue: '$safeCount',
+                  controller: countController,
                   enabled: !isBusy,
                   textAlign: TextAlign.center,
                   keyboardType: TextInputType.number,
@@ -1046,10 +951,24 @@ class _ManualTransactionFormModalState
                   ),
                   onChanged: (raw) {
                     final parsed = int.tryParse(raw.trim());
-                    if (parsed != null &&
-                        parsed >= minCount &&
-                        parsed <= maxCount) {
+                    if (parsed == null) return;
+                    if (parsed > maxCount) {
+                      _syncInstallmentController(countController, maxCount);
+                      onCountChanged(maxCount);
+                    } else if (parsed >= minCount) {
                       onCountChanged(parsed);
+                    }
+                  },
+                  onEditingComplete: () {
+                    final parsed = int.tryParse(countController.text.trim());
+                    if (parsed == null || parsed < minCount || parsed > maxCount) {
+                      _syncInstallmentController(countController, safeCount);
+                    }
+                  },
+                  onTapOutside: (_) {
+                    final parsed = int.tryParse(countController.text.trim());
+                    if (parsed == null || parsed < minCount || parsed > maxCount) {
+                      _syncInstallmentController(countController, safeCount);
                     }
                   },
                 ),
@@ -1059,7 +978,11 @@ class _ManualTransactionFormModalState
                 visualDensity: VisualDensity.compact,
                 onPressed: isBusy || safeCount >= maxCount
                     ? null
-                    : () => onCountChanged(safeCount + 1),
+                    : () {
+                        final next = (safeCount + 1).clamp(minCount, maxCount);
+                        _syncInstallmentController(countController, next);
+                        onCountChanged(next);
+                      },
                 icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
               ),
             ],
@@ -1756,6 +1679,7 @@ class _ManualTransactionFormModalState
                     minCount: 1,
                     maxCount: 24,
                     isBusy: isBusy,
+                    countController: _creditInstallmentsController,
                     onCountChanged: (val) =>
                         setState(() => _creditInstallmentsCount = val),
                   ),
@@ -1977,12 +1901,13 @@ class _ManualTransactionFormModalState
               const SizedBox(height: 12),
 
               // Frequência do Boleto: Único / Parcelado / Fixo mensal
-              Container(
-                decoration: BoxDecoration(
-                  color: AppTheme.subtleSurface,
+              Material(
+                color: AppTheme.subtleSurface,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.cardBorder),
+                  side: const BorderSide(color: AppTheme.cardBorder),
                 ),
+                clipBehavior: Clip.antiAlias,
                 child: Column(
                   children: [
                     if (!_isEditingBill) ...[
@@ -2047,6 +1972,10 @@ class _ManualTransactionFormModalState
                                             if (_billInstallmentsCount < 2) {
                                               _billInstallmentsCount = 2;
                                             }
+                                            _syncInstallmentController(
+                                              _billInstallmentsController,
+                                              _billInstallmentsCount,
+                                            );
                                           }),
                                 ),
                                 ChoiceChip(
@@ -2090,6 +2019,7 @@ class _ManualTransactionFormModalState
                                 minCount: 2,
                                 maxCount: 60,
                                 isBusy: isBusy,
+                                countController: _billInstallmentsController,
                                 onCountChanged: (val) => setState(
                                   () => _billInstallmentsCount = val,
                                 ),

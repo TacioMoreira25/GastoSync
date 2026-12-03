@@ -13,6 +13,7 @@ import '../../../settings/domain/models/user_profile.dart';
 import '../../domain/models/bill.dart';
 import '../../domain/models/transaction.dart';
 import '../controllers/transactions_controller.dart';
+import '../widgets/credit_card_form_modal.dart';
 import '../widgets/manual_transaction_form_modal.dart';
 
 class TransactionsScreen extends ConsumerStatefulWidget {
@@ -647,7 +648,11 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         ),
         const SizedBox(height: 2),
         Text(
-          selectedSubTab == 0 ? 'Transações' : 'Boletos e Contas a Pagar',
+          selectedSubTab == 0
+              ? 'Transações'
+              : selectedSubTab == 1
+                  ? 'Boletos e Contas a Pagar'
+                  : 'Cartões de Crédito',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -714,13 +719,26 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         const SizedBox(width: 10),
         FilledButton.icon(
           key: const Key('add_transaction_fab'),
-          onPressed: () => ManualTransactionFormModal.show(
-            context,
-            startInBillMode: selectedSubTab == 1,
+          onPressed: () {
+            if (selectedSubTab == 2) {
+              CreditCardFormModal.show(context);
+              return;
+            }
+            ManualTransactionFormModal.show(
+              context,
+              startInBillMode: selectedSubTab == 1,
+            );
+          },
+          icon: Icon(
+            selectedSubTab == 2 ? Icons.add_card_rounded : Icons.add_rounded,
+            size: 18,
           ),
-          icon: const Icon(Icons.add_rounded, size: 18),
           label: Text(
-            selectedSubTab == 1 ? 'Novo Boleto' : 'Nova Transação',
+            selectedSubTab == 2
+                ? 'Novo Cartão'
+                : selectedSubTab == 1
+                    ? 'Novo Boleto'
+                    : 'Nova Transação',
           ),
           style: FilledButton.styleFrom(
             backgroundColor: AppTheme.emeraldPrimary,
@@ -1102,17 +1120,26 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
 
     if (summaries.isEmpty) {
       return Container(
+        key: const Key('transactions_cards_empty_state'),
         width: double.infinity,
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(28),
         decoration: AppTheme.whiteCardDecoration,
         child: Column(
           children: [
-            const Icon(
-              Icons.credit_card_outlined,
-              size: 40,
-              color: AppTheme.textMuted,
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: AppTheme.emeraldSoftBg,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(
+                Icons.credit_card_outlined,
+                size: 28,
+                color: AppTheme.emeraldDeep,
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
             const Text(
               'Nenhum cartão cadastrado ainda',
               style: TextStyle(
@@ -1121,13 +1148,38 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             const Text(
-              'Cadastre um cartão ao lançar uma compra no crédito ou em Planejamento para acompanhar suas faturas aqui.',
+              'Cadastre seu primeiro cartão de crédito para acompanhar limite, fechamento de fatura e vencimentos.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: AppTheme.textSecondary,
                 fontSize: 12.5,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              key: const Key('transactions_new_credit_card_button'),
+              onPressed: () => CreditCardFormModal.show(
+                context,
+                defaultPrimary: true,
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.emeraldPrimary,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              icon: const Icon(Icons.add_card_rounded, size: 18),
+              label: const Text(
+                'Cadastrar Cartão de Crédito',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
               ),
             ),
           ],
@@ -1146,7 +1198,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
             width: double.infinity,
             child: OutlinedButton.icon(
               key: const Key('transactions_new_credit_card_button'),
-              onPressed: () => _showCreditCardDialogFromTransactions(context),
+              onPressed: () => CreditCardFormModal.show(context),
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppTheme.navyDark,
                 backgroundColor: AppTheme.cardSurface,
@@ -1337,7 +1389,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                         size: 18,
                         color: AppTheme.textSecondary,
                       ),
-                      onPressed: () => _showCreditCardDialogFromTransactions(
+                      onPressed: () => CreditCardFormModal.show(
                         context,
                         existing: card,
                       ),
@@ -1498,18 +1550,20 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 ),
               ],
               const SizedBox(height: 8),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(top: 4),
-                title: Text(
-                  'Itens inclusos nesta fatura (${cardTransactions.length + allCardBillsForMonth.length})',
-                  style: const TextStyle(
-                    color: AppTheme.textPrimary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
+              Material(
+                color: Colors.transparent,
+                child: ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(top: 4),
+                  title: Text(
+                    'Itens inclusos nesta fatura (${cardTransactions.length + allCardBillsForMonth.length})',
+                    style: const TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                children: [
+                  children: [
                   if (cardTransactions.isEmpty && allCardBillsForMonth.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
@@ -1659,6 +1713,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                         ),
                   ],
                 ],
+                ),
               ),
             ],
           ),
@@ -1667,213 +1722,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         ),
       ],
     );
-  }
-
-  Future<void> _showCreditCardDialogFromTransactions(
-    BuildContext context, {
-    CreditCard? existing,
-  }) async {
-    final nameController = TextEditingController(text: existing?.name ?? '');
-    final limitController = TextEditingController(
-      text: existing != null
-          ? BrlCurrencyInputFormatter.formatValue(existing.limitAmount)
-          : '',
-    );
-    final dueDayController = TextEditingController(
-      text: (existing?.dueDay ?? 10).toString(),
-    );
-    final closingDayController = TextEditingController(
-      text: (existing?.closingDay ?? 3).toString(),
-    );
-    var isPrimary = existing?.isPrimary ?? false;
-    final formKey = GlobalKey<FormState>();
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(existing != null ? 'Editar Cartão' : 'Novo Cartão'),
-          content: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Nome do cartão (ex: Nubank)',
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Informe o nome do cartão.'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: limitController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [BrlCurrencyInputFormatter()],
-                    decoration: const InputDecoration(
-                      labelText: 'Limite total (R\$)',
-                      prefixText: 'R\$ ',
-                    ),
-                    validator: (v) =>
-                        BrlCurrencyInputFormatter.parseValue(v ?? '') <= 0
-                            ? 'Informe um limite maior que zero.'
-                            : null,
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: closingDayController,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Dia fechamento (1–31)',
-                          ),
-                          validator: (v) {
-                            final day = int.tryParse((v ?? '').trim());
-                            if (day == null || day < 1 || day > 31) {
-                              return 'Inválido (1–31).';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          controller: dueDayController,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Dia vencimento (1–31)',
-                          ),
-                          validator: (v) {
-                            final day = int.tryParse((v ?? '').trim());
-                            if (day == null || day < 1 || day > 31) {
-                              return 'Inválido (1–31).';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Cartão Principal',
-                      style: TextStyle(fontSize: 13.5),
-                    ),
-                    value: isPrimary,
-                    onChanged: (v) => setDialogState(() => isPrimary = v),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            if (existing != null && existing.id != null && existing.id! > 0)
-              TextButton(
-                onPressed: () async {
-                  final confirm = await showDialog<bool>(
-                    context: dialogContext,
-                    builder: (confirmCtx) => AlertDialog(
-                      title: const Text('Apagar cartão?'),
-                      content: Text(
-                        'Tem certeza que deseja apagar o cartão "${existing.name}"?',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(confirmCtx).pop(false),
-                          child: const Text('Cancelar'),
-                        ),
-                        FilledButton(
-                          onPressed: () => Navigator.of(confirmCtx).pop(true),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppTheme.errorColor,
-                          ),
-                          child: const Text('Apagar'),
-                        ),
-                      ],
-                    ),
-                  );
-                  if (confirm != true || !dialogContext.mounted) return;
-                  final allBills =
-                      ref.read(watchBillsProvider).value ?? const <Bill>[];
-                  final affectedBillsCount = allBills
-                      .where(
-                        (b) =>
-                            !b.isDeleted &&
-                            b.creditCardUuid != null &&
-                            b.creditCardUuid!.trim() ==
-                                existing.clientUuid.trim(),
-                      )
-                      .length;
-                  final messenger = ScaffoldMessenger.of(context);
-                  Navigator.of(dialogContext).pop();
-                  await ref
-                      .read(transactionsControllerProvider)
-                      .deleteCreditCard(existing.id!);
-                  if (!mounted) return;
-                  messenger.showSnackBar(
-                    SnackBar(
-                      behavior: SnackBarBehavior.floating,
-                      content: Text(
-                        affectedBillsCount > 0
-                            ? 'Cartão "${existing.name}" apagado. $affectedBillsCount conta(s) ficaram sem cartão — edite-as em Boletos para escolher outro cartão.'
-                            : 'Cartão "${existing.name}" apagado.',
-                      ),
-                    ),
-                  );
-                },
-                style: TextButton.styleFrom(
-                  foregroundColor: AppTheme.errorColor,
-                ),
-                child: const Text('Apagar'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.emeraldPrimary,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () async {
-                if (!formKey.currentState!.validate()) return;
-                final limit =
-                    BrlCurrencyInputFormatter.parseValue(limitController.text);
-                final dueDay = int.parse(dueDayController.text.trim());
-                final closingDay = int.parse(closingDayController.text.trim());
-                Navigator.of(dialogContext).pop();
-                await ref.read(transactionsControllerProvider).upsertCreditCard(
-                      id: existing?.id,
-                      clientUuid: existing?.clientUuid,
-                      name: nameController.text.trim(),
-                      limitAmount: limit,
-                      targetMinPercent: existing?.targetMinPercent ?? 50.0,
-                      targetMaxPercent: existing?.targetMaxPercent ?? 80.0,
-                      dueDay: dueDay,
-                      closingDay: closingDay,
-                      isPrimary: isPrimary,
-                    );
-              },
-              child: const Text('Salvar'),
-            ),
-          ],
-        ),
-      ),
-    );
-    Future<void>.delayed(const Duration(milliseconds: 300), () {
-      nameController.dispose();
-      limitController.dispose();
-      dueDayController.dispose();
-      closingDayController.dispose();
-    });
   }
 
   Future<void> _showManualInvoiceDialogFromTransactions({
