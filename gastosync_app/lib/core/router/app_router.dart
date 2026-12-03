@@ -233,7 +233,9 @@ class ScaffoldWithAdaptiveNavigation extends ConsumerWidget {
                 children: [
                   GastoSyncWebTopBar(
                     title: activeTab.headerTitle ?? 'Olá, ${profile.firstName}',
-                    subtitle: activeTab.headerSubtitle,
+                    subtitle: (currentIndex == 0 && profile.isSimplifiedMode)
+                        ? 'Resumo de contas, boletos e faturas do mês'
+                        : activeTab.headerSubtitle,
                     syncStatusLabel: syncLabel,
                     onAvatarTap: () => _onDestinationSelected(3),
                   ),
@@ -282,6 +284,7 @@ class ScaffoldWithAdaptiveNavigation extends ConsumerWidget {
       ),
       bottomNavigationBar: _GastoSyncMobileBottomBar(
         selectedIndex: currentIndex,
+        isSimplifiedMode: profile.isSimplifiedMode,
         onDestinationSelected: _onDestinationSelected,
         onAddPressed: () => ManualTransactionFormModal.show(context),
       ),
@@ -342,16 +345,21 @@ class _MobileCenterAddButton extends StatelessWidget {
 class _GastoSyncMobileBottomBar extends StatelessWidget {
   const _GastoSyncMobileBottomBar({
     required this.selectedIndex,
+    required this.isSimplifiedMode,
     required this.onDestinationSelected,
     required this.onAddPressed,
   });
 
   final int selectedIndex;
+  final bool isSimplifiedMode;
   final ValueChanged<int> onDestinationSelected;
   final VoidCallback onAddPressed;
 
   @override
   Widget build(BuildContext context) {
+    final centerSpacerWidth =
+        MediaQuery.sizeOf(context).width < 360 ? 54.0 : 68.0;
+
     return Stack(
       clipBehavior: Clip.none,
       alignment: Alignment.topCenter,
@@ -370,40 +378,62 @@ class _GastoSyncMobileBottomBar extends StatelessWidget {
             child: SizedBox(
               height: 64,
               child: Row(
-                children: [
-                  _MobileTabButton(
-                    tab: _navTabs[0],
-                    isSelected: selectedIndex == 0,
-                    onTap: () => onDestinationSelected(0),
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[1],
-                    isSelected: selectedIndex == 1,
-                    onTap: () => onDestinationSelected(1),
-                  ),
-                  // Espaço central para o botão `+` elevado (adaptativo)
-                  SizedBox(
-                    width: MediaQuery.sizeOf(context).width < 360 ? 54 : 68,
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[2],
-                    isSelected: selectedIndex == 2,
-                    onTap: () => onDestinationSelected(2),
-                  ),
-                  _MobileTabButton(
-                    tab: _navTabs[3],
-                    isSelected: selectedIndex == 3,
-                    onTap: () => onDestinationSelected(3),
-                  ),
-                ],
+                children: isSimplifiedMode
+                    ? [
+                        _MobileTabButton(
+                          tab: _navTabs[0],
+                          isSelected: selectedIndex == 0,
+                          onTap: () => onDestinationSelected(0),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[1],
+                          isSelected: selectedIndex == 1,
+                          onTap: () => onDestinationSelected(1),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[3],
+                          isSelected: selectedIndex == 3,
+                          onTap: () => onDestinationSelected(3),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: _MobileCenterAddButton(
+                            onPressed: onAddPressed,
+                          ),
+                        ),
+                      ]
+                    : [
+                        _MobileTabButton(
+                          tab: _navTabs[0],
+                          isSelected: selectedIndex == 0,
+                          onTap: () => onDestinationSelected(0),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[1],
+                          isSelected: selectedIndex == 1,
+                          onTap: () => onDestinationSelected(1),
+                        ),
+                        SizedBox(width: centerSpacerWidth),
+                        _MobileTabButton(
+                          tab: _navTabs[2],
+                          isSelected: selectedIndex == 2,
+                          onTap: () => onDestinationSelected(2),
+                        ),
+                        _MobileTabButton(
+                          tab: _navTabs[3],
+                          isSelected: selectedIndex == 3,
+                          onTap: () => onDestinationSelected(3),
+                        ),
+                      ],
               ),
             ),
           ),
         ),
-        Positioned(
-          top: -18,
-          child: _MobileCenterAddButton(onPressed: onAddPressed),
-        ),
+        if (!isSimplifiedMode)
+          Positioned(
+            top: -18,
+            child: _MobileCenterAddButton(onPressed: onAddPressed),
+          ),
       ],
     );
   }
@@ -520,8 +550,11 @@ class _GastoSyncWebSidebar extends StatelessWidget {
           ),
           const SizedBox(height: 24),
 
-          // Menu lateral de 4 abas
+          // Menu lateral de abas (oculta Planejamento no Modo Simplificado)
           ...List.generate(_navTabs.length, (index) {
+            if (profile.isSimplifiedMode && index == 2) {
+              return const SizedBox.shrink();
+            }
             final tab = _navTabs[index];
             final isSelected = selectedIndex == index;
 
