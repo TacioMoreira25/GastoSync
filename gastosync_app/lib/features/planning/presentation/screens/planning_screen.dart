@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import '../../../../core/layout/app_breakpoints.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../dashboard/domain/services/financial_health_engine.dart';
@@ -87,7 +89,7 @@ class _PlanningScreenState extends ConsumerState<PlanningScreen> {
 
     final currencyFormatter =
         NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-    final isDesktop = MediaQuery.sizeOf(context).width >= 800;
+    final isDesktop = context.screenWidth >= AppBreakpoints.tablet;
 
     final transactions = transactionsAsync.value ?? const <Transaction>[];
     final bills = billsAsync.value ?? const <Bill>[];

@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../../../core/layout/app_breakpoints.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -164,8 +166,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
     final currencyFormatter =
         NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final isDesktop = screenWidth >= 800;
+    final screenWidth = context.screenWidth;
+    final isDesktop = screenWidth >= AppBreakpoints.tablet;
 
     final metricsAsync = ref.watch(financialMetricsStreamProvider);
     final latestInsightAsync = ref.watch(latestAgentInsightStreamProvider);

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../layout/app_breakpoints.dart';
 import '../../features/auth/domain/auth_provider.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
@@ -201,8 +203,7 @@ class ScaffoldWithAdaptiveNavigation extends ConsumerWidget {
       return const LoginScreen();
     }
 
-    final width = MediaQuery.sizeOf(context).width;
-    final isDesktop = width >= 800;
+    final isDesktop = context.screenWidth >= AppBreakpoints.tablet;
     final currentIndex = navigationShell.currentIndex.clamp(0, _navTabs.length - 1);
     final activeTab = _navTabs[currentIndex];
     final profile = ref.watch(userProfileProvider);
@@ -403,8 +404,7 @@ class _GastoSyncMobileBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final centerSpacerWidth =
-        MediaQuery.sizeOf(context).width < 360 ? 54.0 : 68.0;
+    final centerSpacerWidth = context.isCompactMobile ? 54.0 : 68.0;
 
     return Stack(
       clipBehavior: Clip.none,
