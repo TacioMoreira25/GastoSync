@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../../../../core/layout/app_breakpoints.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -123,7 +125,7 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
 
     final currencyFormatter =
         NumberFormat.currency(locale: 'pt_BR', symbol: 'R\$');
-    final isDesktop = MediaQuery.sizeOf(context).width >= 800;
+    final isDesktop = context.screenWidth >= AppBreakpoints.tablet;
 
     final bottomSafeInset = MediaQuery.paddingOf(context).bottom;
 
