@@ -1,11 +1,11 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/database/app_database.dart';
+import '../../../../core/layout/app_breakpoints.dart';
 import '../../../../core/services/csv_export_service.dart';
+import '../../../../core/storage/app_preferences_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/brl_currency_formatter.dart';
 import '../../../planning/domain/models/credit_card_model.dart';
@@ -14,6 +14,7 @@ import '../../domain/models/bill.dart';
 import '../../domain/models/transaction.dart';
 import '../controllers/transactions_controller.dart';
 import '../widgets/credit_card_form_modal.dart';
+import '../widgets/credit_cards_invoice_tab.dart';
 import '../widgets/manual_transaction_form_modal.dart';
 
 class TransactionsScreen extends ConsumerStatefulWidget {
@@ -31,11 +32,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   int? _selectedDay;
   String _txTypeFilter = 'all'; // 'all', 'expense', 'income'
   String _billStatusFilter = 'all'; // 'all', 'pending', 'overdue', 'paid'
-  List<String> _customCardOrder = const <String>[];
-  static const FlutterSecureStorage _cardOrderStorage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
-  static const String _cardOrderStorageKey = 'gastosync_credit_card_order';
+  List<String> _customCardOrder = AppPreferencesService.cachedCreditCardOrder;
 
   @override
   void initState() {
@@ -44,27 +41,15 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   }
 
   Future<void> _loadCardOrder() async {
-    try {
-      final raw = await _cardOrderStorage.read(key: _cardOrderStorageKey);
-      if (raw != null && raw.trim().isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          final order = decoded.map((e) => e.toString()).toList();
-          if (mounted) {
-            setState(() => _customCardOrder = order);
-          }
-        }
-      }
-    } catch (_) {}
+    final order = await AppPreferencesService.readCreditCardOrder();
+    if (mounted) {
+      setState(() => _customCardOrder = order);
+    }
   }
 
   Future<void> _saveCardOrder(List<String> order) async {
-    try {
-      await _cardOrderStorage.write(
-        key: _cardOrderStorageKey,
-        value: jsonEncode(order),
-      );
-    } catch (_) {}
+    setState(() => _customCardOrder = order);
+    await AppPreferencesService.writeCreditCardOrder(order);
   }
 
   static const List<String> _monthNamesFull = <String>[
@@ -455,124 +440,178 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                 )
               : DateTime.now();
 
-          return SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              isDesktop ? 28.0 : (screenWidth < 360 ? 12.0 : 16.0),
-              isDesktop ? 24.0 : 16.0,
-              isDesktop ? 28.0 : (screenWidth < 360 ? 12.0 : 16.0),
-              isDesktop ? 48.0 : 124.0 + bottomSafeInset,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 1. Cabeçalho MOVIMENTAÇÕES + Badge verde "X sincronizadas" + Exportar CSV (T033)
-                _buildHeaderSection(
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  context.pageHorizontalPadding,
+                  isDesktop ? 24.0 : 16.0,
+                  context.pageHorizontalPadding,
+                  0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // 1. Cabeçalho MOVIMENTAÇÕES + Badge verde "X sincronizadas" + Exportar CSV (T033)
+                      _buildHeaderSection(
+                        context: context,
+                        syncedCount: syncedCount,
+                        pendingCount: pendingCount,
+                        totalCount: transactions.length,
+                        selectedSubTab: selectedSubTab,
+                        isDesktop: isDesktop,
+                        onExportCsv: () => CsvExportService.showExportModal(
+                          context,
+                          transactions: transactions,
+                          bills: bills,
+                          creditCards: creditCards,
+                          userEmail: profile.email,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+
+                      // 2. Seletor segmentado ("Lançamentos" | "Boletos" | "Cartões")
+                      _buildSubTabSelector(
+                        selectedSubTab: selectedSubTab,
+                        transactionsCount: filteredTransactions.length,
+                        pendingBillsCount: pendingBillsCount,
+                        creditCardsCount: creditCards.length,
+                      ),
+                      const SizedBox(height: 16),
+
+                      if (selectedSubTab == 0) ...[
+                        _buildTransactionsSummaryStrip(
+                          filtered: filteredTransactions,
+                          periodLabel: periodLabel,
+                          currencyFormatter: currencyFormatter,
+                          isSimplifiedMode: profile.isSimplifiedMode,
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+
+                      if (selectedSubTab == 1) ...[
+                        // Resumo de Boletos FIEL AO PERÍODO FILTRADO (Novembro, Dezembro, etc.)
+                        _buildBillsSummarySection(
+                          context: context,
+                          bills: filteredBills,
+                          periodLabel: periodLabel,
+                          currencyFormatter: currencyFormatter,
+                          isDesktop: isDesktop,
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // 3b. Filtro por Mês e Dia (em Cartões, navega apenas por Mês)
+                      _buildDateFilterBar(
+                        context: context,
+                        availableYearMonths: availableYearMonths,
+                        isCardsTab: selectedSubTab == 2,
+                      ),
+                      const SizedBox(height: 12),
+
+                      if (selectedSubTab != 2) ...[
+                        // 3. Barra de pesquisa
+                        _buildSearchBar(selectedSubTab: selectedSubTab),
+                        const SizedBox(height: 10),
+
+                        // 3c. Filtros rápidos de Tipo (Lançamentos) ou Status (Boletos)
+                        _buildQuickTypeOrStatusFilters(
+                          selectedSubTab: selectedSubTab,
+                        ),
+                        const SizedBox(height: 10),
+
+                        // 4. Chips horizontais de categoria sem scrollbar visível
+                        _buildCategoryFilterChips(
+                          context: context,
+                          categories: categories,
+                          selectedCategory: selectedCategory,
+                        ),
+                        const SizedBox(height: 18),
+                      ] else
+                        const SizedBox(height: 6),
+                    ],
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  context.pageHorizontalPadding,
+                  0,
+                  context.pageHorizontalPadding,
+                  isDesktop ? 48.0 : 124.0 + bottomSafeInset,
+                ),
+                sliver: selectedSubTab == 0
+                    ? SliverToBoxAdapter(
+                        child: _buildUnifiedTransactionsCard(
+                          context: context,
+                          filtered: filteredTransactions,
+                          currencyFormatter: currencyFormatter,
+                          dateFormatter: dateFormatter,
+                        ),
+                      )
+                    : selectedSubTab == 1
+                        ? SliverToBoxAdapter(
+                            child: _buildUnifiedBillsCard(
+                              context: context,
+                              filteredBills: filteredBills,
+                              currencyFormatter: currencyFormatter,
+                              dateFormatter: dateFormatter,
+                            ),
+                          )
+                        : null,
+              ),
+              if (selectedSubTab == 2)
+                ...buildCreditCardsInvoiceSlivers(
                   context: context,
-                  syncedCount: syncedCount,
-                  pendingCount: pendingCount,
-                  totalCount: transactions.length,
-                  selectedSubTab: selectedSubTab,
-                  isDesktop: isDesktop,
-                  onExportCsv: () => CsvExportService.showExportModal(
-                    context,
-                    transactions: transactions,
-                    bills: bills,
-                    creditCards: creditCards,
-                    userEmail: profile.email,
+                  cards: creditCards,
+                  customCardOrder: _customCardOrder,
+                  onReorderCards: _saveCardOrder,
+                  transactions: transactions,
+                  bills: bills,
+                  referenceDate: selectedMonthDate,
+                  periodLabel: _formatYearMonthLabel(
+                    selectedMonthDate.year * 100 + selectedMonthDate.month,
                   ),
-                ),
-                const SizedBox(height: 16),
-
-                // 2. Seletor segmentado ("Lançamentos" | "Boletos" | "Cartões")
-                _buildSubTabSelector(
-                  selectedSubTab: selectedSubTab,
-                  transactionsCount: filteredTransactions.length,
-                  pendingBillsCount: pendingBillsCount,
-                  creditCardsCount: creditCards.length,
-                ),
-                const SizedBox(height: 16),
-
-                if (selectedSubTab == 0) ...[
-                  _buildTransactionsSummaryStrip(
-                    filtered: filteredTransactions,
-                    periodLabel: periodLabel,
-                    currencyFormatter: currencyFormatter,
-                    isSimplifiedMode: profile.isSimplifiedMode,
-                  ),
-                  const SizedBox(height: 14),
-                ],
-
-                if (selectedSubTab == 1) ...[
-                  // Resumo de Boletos FIEL AO PERÍODO FILTRADO (Novembro, Dezembro, etc.)
-                  _buildBillsSummarySection(
-                    context: context,
-                    bills: filteredBills,
-                    periodLabel: periodLabel,
-                    currencyFormatter: currencyFormatter,
-                    isDesktop: isDesktop,
-                  ),
-                  const SizedBox(height: 16),
-                ],
-
-                // 3b. Filtro por Mês e Dia (em Cartões, navega apenas por Mês)
-                _buildDateFilterBar(
-                  context: context,
-                  availableYearMonths: availableYearMonths,
-                  isCardsTab: selectedSubTab == 2,
-                ),
-                const SizedBox(height: 12),
-
-                if (selectedSubTab != 2) ...[
-                  // 3. Barra de pesquisa
-                  _buildSearchBar(selectedSubTab: selectedSubTab),
-                  const SizedBox(height: 10),
-
-                  // 3c. Filtros rápidos de Tipo (Lançamentos) ou Status (Boletos)
-                  _buildQuickTypeOrStatusFilters(
-                    selectedSubTab: selectedSubTab,
-                  ),
-                  const SizedBox(height: 10),
-
-                  // 4. Chips horizontais de categoria sem scrollbar visível
-                  _buildCategoryFilterChips(
-                    context: context,
-                    categories: categories,
-                    selectedCategory: selectedCategory,
-                  ),
-                  const SizedBox(height: 18),
-                ] else
-                  const SizedBox(height: 6),
-
-                // 5. Conteúdo da sub-aba ativa
-                if (selectedSubTab == 0)
-                  _buildUnifiedTransactionsCard(
-                    context: context,
-                    filtered: filteredTransactions,
-                    currencyFormatter: currencyFormatter,
-                    dateFormatter: dateFormatter,
-                  )
-                else if (selectedSubTab == 1)
-                  _buildUnifiedBillsCard(
-                    context: context,
-                    filteredBills: filteredBills,
-                    currencyFormatter: currencyFormatter,
-                    dateFormatter: dateFormatter,
-                  )
-                else
-                  _buildCreditCardsInvoiceTab(
-                    context: context,
-                    cards: creditCards,
-                    transactions: transactions,
-                    bills: bills,
-                    referenceDate: selectedMonthDate,
-                    periodLabel: _formatYearMonthLabel(
-                      selectedMonthDate.year * 100 + selectedMonthDate.month,
+                  currencyFormatter: currencyFormatter,
+                  dateFormatter: dateFormatter,
+                  onShowInvoiceOverrideDialog: (
+                    ctx, {
+                    required card,
+                    required monthKey,
+                    required currentOverride,
+                  }) async {
+                    final summary = CreditCardUsageSummary.calculateAll(
+                      cards: [card],
+                      transactions: transactions,
+                      bills: bills,
+                      referenceDate: selectedMonthDate,
+                    ).first;
+                    await _showManualInvoiceDialogFromTransactions(
+                      context: ctx,
+                      summary: summary,
+                      yearMonth: monthKey,
+                      periodLabel: _formatYearMonthLabel(
+                        selectedMonthDate.year * 100 + selectedMonthDate.month,
+                      ),
+                      currencyFormatter: currencyFormatter,
+                    );
+                  },
+                ).map(
+                  (sliver) => SliverPadding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: context.pageHorizontalPadding,
                     ),
-                    currencyFormatter: currencyFormatter,
-                    dateFormatter: dateFormatter,
+                    sliver: sliver,
                   ),
-              ],
-            ),
+                ),
+              if (selectedSubTab == 2)
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: isDesktop ? 48.0 : 124.0 + bottomSafeInset,
+                  ),
+                ),
+            ],
           );
         },
       ),
@@ -1086,641 +1125,6 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
           );
         }).toList(),
       ),
-    );
-  }
-
-  Widget _buildCreditCardsInvoiceTab({
-    required BuildContext context,
-    required List<CreditCard> cards,
-    required List<Transaction> transactions,
-    required List<Bill> bills,
-    required DateTime referenceDate,
-    required String periodLabel,
-    required NumberFormat currencyFormatter,
-    required DateFormat dateFormatter,
-  }) {
-    final orderedCards = List<CreditCard>.from(cards);
-    if (_customCardOrder.isNotEmpty) {
-      orderedCards.sort((a, b) {
-        final idxA = _customCardOrder.indexOf(a.clientUuid);
-        final idxB = _customCardOrder.indexOf(b.clientUuid);
-        if (idxA != -1 && idxB != -1) return idxA.compareTo(idxB);
-        if (idxA != -1) return -1;
-        if (idxB != -1) return 1;
-        return 0;
-      });
-    }
-
-    final summaries = CreditCardUsageSummary.calculateAll(
-      cards: orderedCards,
-      transactions: transactions,
-      bills: bills,
-      referenceDate: referenceDate,
-    );
-
-    if (summaries.isEmpty) {
-      return Container(
-        key: const Key('transactions_cards_empty_state'),
-        width: double.infinity,
-        padding: const EdgeInsets.all(28),
-        decoration: AppTheme.whiteCardDecoration,
-        child: Column(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: AppTheme.emeraldSoftBg,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Icon(
-                Icons.credit_card_outlined,
-                size: 28,
-                color: AppTheme.emeraldDeep,
-              ),
-            ),
-            const SizedBox(height: 14),
-            const Text(
-              'Nenhum cartão cadastrado ainda',
-              style: TextStyle(
-                color: AppTheme.textPrimary,
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Cadastre seu primeiro cartão de crédito para acompanhar limite, fechamento de fatura e vencimentos.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AppTheme.textSecondary,
-                fontSize: 12.5,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              key: const Key('transactions_new_credit_card_button'),
-              onPressed: () => CreditCardFormModal.show(
-                context,
-                defaultPrimary: true,
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.emeraldPrimary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.add_card_rounded, size: 18),
-              label: const Text(
-                'Cadastrar Cartão de Crédito',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final refMonthKey = CreditCard.formatYearMonth(referenceDate);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              key: const Key('transactions_new_credit_card_button'),
-              onPressed: () => CreditCardFormModal.show(context),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppTheme.navyDark,
-                backgroundColor: AppTheme.cardSurface,
-                side: const BorderSide(color: AppTheme.cardBorder),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              icon: const Icon(Icons.add_card_rounded, size: 18),
-              label: const Text(
-                'Novo Cartão de Crédito',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-        ),
-        ReorderableListView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          buildDefaultDragHandles: false,
-          itemCount: summaries.length,
-          onReorderItem: (oldIndex, newIndex) {
-            final uuids = orderedCards.map((c) => c.clientUuid).toList();
-            final item = uuids.removeAt(oldIndex);
-            uuids.insert(newIndex, item);
-            setState(() => _customCardOrder = uuids);
-            _saveCardOrder(uuids);
-          },
-          itemBuilder: (context, index) {
-            final summary = summaries[index];
-        final card = summary.card;
-        final cardUuid = card.clientUuid.trim();
-        final acceptUnassigned =
-            card.isPrimary || (!cards.any((c) => c.isPrimary) && cards.first.id == card.id);
-
-        bool matchesCard(String? itemCardUuid) {
-          final norm = itemCardUuid?.trim() ?? '';
-          if (norm.isEmpty) return acceptUnassigned;
-          return cardUuid.isNotEmpty && norm == cardUuid;
-        }
-
-        final cycle = card.invoiceCycleForMonth(referenceDate);
-        final cardTransactions = transactions.where((tx) {
-          if (tx.isDeleted || !tx.isExpense) return false;
-          if (tx.date.isBefore(cycle.start) || tx.date.isAfter(cycle.end)) {
-            return false;
-          }
-          final lower = tx.paymentMethod.trim().toLowerCase();
-          final isCredit = lower == 'crédito' ||
-              lower == 'credito' ||
-              lower == 'cartão de crédito' ||
-              lower == 'cartao de credito';
-          return isCredit && matchesCard(tx.creditCardUuid);
-        }).toList();
-
-        final cardBills = bills.where((b) {
-          if (b.isDeleted || !b.isCreditCardCharge) return false;
-          if (b.dueDate.isBefore(cycle.start) ||
-              b.dueDate.isAfter(cycle.end)) {
-            return false;
-          }
-          return matchesCard(b.creditCardUuid);
-        }).toList();
-
-        final now = DateTime.now();
-        final isFutureMonth = now.isBefore(cycle.start);
-
-        bool isAlreadyOnInvoice(Bill b) =>
-            b.isPaid ||
-            (b.isCreditCardCharge &&
-                TransactionsController.installmentDescriptionPattern
-                    .hasMatch(b.description.trim()));
-
-        final launchedAmount =
-            cardTransactions.fold<double>(0.0, (s, tx) => s + tx.amount) +
-                cardBills
-                    .where(isAlreadyOnInvoice)
-                    .fold<double>(0.0, (s, b) => s + b.amount);
-        final plannedAmount = cardBills
-            .where((b) => !isAlreadyOnInvoice(b))
-            .fold<double>(0.0, (s, b) => s + b.amount);
-        final allCardBillsForMonth = cardBills;
-        final closingDay = card.closingDay;
-
-        final progress = card.limitAmount > 0
-            ? (summary.totalCommittedLimit / card.limitAmount).clamp(0.0, 1.0)
-            : 0.0;
-
-        return Container(
-          key: Key('transactions_card_invoice_${card.id ?? card.name}'),
-          margin: const EdgeInsets.only(bottom: 14),
-          padding: const EdgeInsets.all(16),
-          decoration: AppTheme.whiteCardDecoration,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(9),
-                    decoration: BoxDecoration(
-                      color: AppTheme.navyDark.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.credit_card_rounded,
-                      size: 18,
-                      color: AppTheme.navyDark,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                card.name,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppTheme.textPrimary,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            if (card.isPrimary) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: AppTheme.emeraldBadgeDecoration,
-                                child: const Text(
-                                  'Principal',
-                                  style: TextStyle(
-                                    color: AppTheme.emeraldDeep,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        Text(
-                          'Fatura de $periodLabel • Fecha dia $closingDay • Vence dia ${card.dueDay}',
-                          style: const TextStyle(
-                            color: AppTheme.textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        currencyFormatter.format(summary.totalUsedAmount),
-                        style: const TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        'de ${currencyFormatter.format(card.limitAmount)}',
-                        style: const TextStyle(
-                          color: AppTheme.textMuted,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (card.id != null && card.id! > 0) ...[
-                    const SizedBox(width: 2),
-                    IconButton(
-                      key: Key('transactions_edit_card_${card.id}'),
-                      tooltip: 'Editar cartão',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(
-                        Icons.edit_outlined,
-                        size: 18,
-                        color: AppTheme.textSecondary,
-                      ),
-                      onPressed: () => CreditCardFormModal.show(
-                        context,
-                        existing: card,
-                      ),
-                    ),
-                    if (summaries.length > 1)
-                      ReorderableDragStartListener(
-                        index: index,
-                        child: const Tooltip(
-                          message: 'Mover cartão',
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 6,
-                            ),
-                            child: Icon(
-                              Icons.drag_indicator_rounded,
-                              size: 20,
-                              color: AppTheme.textMuted,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 10),
-              if (!isFutureMonth) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 7,
-                    backgroundColor: AppTheme.subtleSurface,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      summary.isLimitExceeded
-                          ? AppTheme.errorColor
-                          : (summary.isAboveHealthyCeiling
-                              ? AppTheme.warningAmber
-                              : AppTheme.emeraldPrimary),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Limite disponível: ${currencyFormatter.format(summary.remainingTotalLimit)}',
-                      style: const TextStyle(
-                        color: AppTheme.emeraldDeep,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      '${summary.utilizationPercent.toStringAsFixed(0)}% usado',
-                      style: const TextStyle(
-                        color: AppTheme.textMuted,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ] else
-                Text(
-                  'Fatura prevista para $periodLabel',
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              if (launchedAmount > 0 ||
-                  plannedAmount > 0 ||
-                  (!isFutureMonth && summary.futureInstallmentsAmount > 0)) ...[
-                const SizedBox(height: 4),
-                Text(
-                  (!isFutureMonth && summary.futureInstallmentsAmount > 0)
-                      ? 'Fatura: ${currencyFormatter.format(summary.totalUsedAmount)}  •  Parcelas futuras no limite: ${currencyFormatter.format(summary.futureInstallmentsAmount)}'
-                      : 'Já lançado: ${currencyFormatter.format(launchedAmount)}  •  Previsto no ciclo: ${currencyFormatter.format(plannedAmount)}',
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-              if (summary.hasManualInvoice) ...[
-                const SizedBox(height: 8),
-                Text(
-                  summary.untrackedInvoiceDifference > 0.01
-                      ? 'Fatura informada • Detalhado no app: ${currencyFormatter.format(summary.trackedUsedAmount)} (+ ${currencyFormatter.format(summary.untrackedInvoiceDifference)} outros)'
-                      : 'Fatura informada manualmente (${currencyFormatter.format(summary.totalUsedAmount)}) • Detalhado no app: ${currencyFormatter.format(summary.trackedUsedAmount)}',
-                  style: const TextStyle(
-                    color: AppTheme.textSecondary,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-              if (card.id != null && card.id! > 0) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () => _showManualInvoiceDialogFromTransactions(
-                        context: context,
-                        summary: summary,
-                        yearMonth: refMonthKey,
-                        periodLabel: periodLabel,
-                        currencyFormatter: currencyFormatter,
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.navyDark,
-                        side: const BorderSide(color: AppTheme.cardBorder),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      icon: const Icon(Icons.edit_note_rounded, size: 16),
-                      label: Text(
-                        summary.hasManualInvoice
-                            ? 'Ajustar fatura'
-                            : 'Informar valor da fatura',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (summary.hasManualInvoice)
-                      TextButton.icon(
-                        onPressed: () async {
-                          await ref
-                              .read(transactionsControllerProvider)
-                              .updateCreditCardManualInvoice(
-                                card.id!,
-                                amount: null,
-                                yearMonth: null,
-                              );
-                        },
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppTheme.textSecondary,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        icon: const Icon(Icons.autorenew_rounded, size: 15),
-                        label: const Text(
-                          'Voltar ao automático',
-                          style: TextStyle(fontSize: 11.5),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 8),
-              Material(
-                color: Colors.transparent,
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(top: 4),
-                  title: Text(
-                    'Itens inclusos nesta fatura (${cardTransactions.length + allCardBillsForMonth.length})',
-                    style: const TextStyle(
-                      color: AppTheme.textPrimary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  children: [
-                  if (cardTransactions.isEmpty && allCardBillsForMonth.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        'Nenhuma compra ou assinatura detalhada neste cartão neste mês.',
-                        style: TextStyle(
-                          color: AppTheme.textMuted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                  if (cardTransactions.isNotEmpty ||
-                      allCardBillsForMonth.any(isAlreadyOnInvoice)) ...[
-                    const Padding(
-                      padding: EdgeInsets.only(top: 4, bottom: 2),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'JÁ LANÇADOS NA FATURA',
-                          style: TextStyle(
-                            color: AppTheme.emeraldDeep,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ),
-                    ),
-                    ...cardTransactions.map(
-                      (tx) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(
-                          Icons.shopping_bag_outlined,
-                          size: 18,
-                          color: AppTheme.emeraldPrimary,
-                        ),
-                        title: Text(
-                          tx.description,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${tx.category} • ${dateFormatter.format(tx.date)}',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        trailing: Text(
-                          currencyFormatter.format(tx.amount),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        onTap: () => ManualTransactionFormModal.show(
-                          context,
-                          initialTransaction: tx,
-                        ),
-                      ),
-                    ),
-                    ...allCardBillsForMonth.where(isAlreadyOnInvoice).map(
-                          (b) => ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(
-                              Icons.check_circle_outline_rounded,
-                              size: 18,
-                              color: AppTheme.emeraldPrimary,
-                            ),
-                            title: Text(
-                              b.description,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              'Na fatura • ${dateFormatter.format(b.dueDate)}',
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            trailing: Text(
-                              currencyFormatter.format(b.amount),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            onTap: () => ManualTransactionFormModal.show(
-                              context,
-                              initialBill: b,
-                            ),
-                          ),
-                        ),
-                  ],
-                  if (allCardBillsForMonth.any((b) => !isAlreadyOnInvoice(b))) ...[
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8, bottom: 2),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'PREVISTO (AINDA VAI ENTRAR / VENCER)',
-                          style: TextStyle(
-                            color: AppTheme.warningDark,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                      ),
-                    ),
-                    ...allCardBillsForMonth
-                        .where((b) => !isAlreadyOnInvoice(b))
-                        .map(
-                          (b) => ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(
-                              Icons.schedule_rounded,
-                              size: 18,
-                              color: AppTheme.warningAmber,
-                            ),
-                            title: Text(
-                              b.description,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Text(
-                              'Previsto • Vence ${dateFormatter.format(b.dueDate)}',
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                            trailing: Text(
-                              currencyFormatter.format(b.amount),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                            onTap: () => ManualTransactionFormModal.show(
-                              context,
-                              initialBill: b,
-                            ),
-                          ),
-                        ),
-                  ],
-                ],
-                ),
-              ),
-            ],
-          ),
-        );
-          },
-        ),
-      ],
     );
   }
 

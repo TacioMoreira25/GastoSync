@@ -217,6 +217,7 @@ void main() {
             dueDate: DateTime(2026, 11, 10),
             category: 'Saúde',
             isRecurring: true,
+            status: BillStatus.paid,
             isCreditCardCharge: true,
             creditCardUuid: primaryCard.clientUuid,
           ),

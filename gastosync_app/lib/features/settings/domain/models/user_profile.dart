@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../../core/storage/app_preferences_service.dart';
 import '../../../auth/data/services/auth_service.dart';
 
 @immutable
@@ -90,47 +90,28 @@ class UserProfile {
 }
 
 class UserProfileNotifier extends Notifier<UserProfile> {
-  static const String _simplifiedModeKey = 'gastosync_simplified_mode';
-  static const FlutterSecureStorage _prefsStorage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
-  static bool _cachedSimplifiedMode = false;
-
-  /// Carrega a preferência de Modo Simplificado antes do `runApp` para evitar
-  /// flicker ou perda de estado em cold start no Android.
-  static Future<void> loadInitialSimplifiedMode() async {
-    try {
-      final raw = await _prefsStorage.read(key: _simplifiedModeKey);
-      _cachedSimplifiedMode = raw == 'true';
-    } catch (_) {}
-  }
+  /// Mantido por compatibilidade: delega ao `AppPreferencesService`.
+  static Future<void> loadInitialSimplifiedMode() =>
+      AppPreferencesService.loadInitial();
 
   @override
   UserProfile build() {
     _restoreSimplifiedMode();
-    return UserProfile(isSimplifiedMode: _cachedSimplifiedMode);
+    return UserProfile(
+      isSimplifiedMode: AppPreferencesService.cachedSimplifiedMode,
+    );
   }
 
   Future<void> _restoreSimplifiedMode() async {
-    try {
-      final raw = await _prefsStorage.read(key: _simplifiedModeKey);
-      final enabled = raw == 'true';
-      _cachedSimplifiedMode = enabled;
-      if (enabled != state.isSimplifiedMode) {
-        state = state.copyWith(isSimplifiedMode: enabled);
-      }
-    } catch (_) {}
+    final enabled = await AppPreferencesService.readSimplifiedMode();
+    if (enabled != state.isSimplifiedMode) {
+      state = state.copyWith(isSimplifiedMode: enabled);
+    }
   }
 
   Future<void> setSimplifiedMode(bool enabled) async {
-    _cachedSimplifiedMode = enabled;
     state = state.copyWith(isSimplifiedMode: enabled);
-    try {
-      await _prefsStorage.write(
-        key: _simplifiedModeKey,
-        value: enabled ? 'true' : 'false',
-      );
-    } catch (_) {}
+    await AppPreferencesService.writeSimplifiedMode(enabled);
   }
 
   Future<bool> updateProfile({
@@ -205,7 +186,9 @@ class UserProfileNotifier extends Notifier<UserProfile> {
   }
 
   void resetProfile() {
-    state = UserProfile(isSimplifiedMode: _cachedSimplifiedMode);
+    state = UserProfile(
+      isSimplifiedMode: AppPreferencesService.cachedSimplifiedMode,
+    );
   }
 }
 

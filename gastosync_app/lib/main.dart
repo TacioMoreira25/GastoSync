@@ -1,16 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/router/app_router.dart';
+import 'core/services/native_bill_notification_helper.dart';
+import 'core/storage/app_preferences_service.dart';
 import 'core/theme/app_theme.dart';
-import 'features/settings/domain/models/user_profile.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await UserProfileNotifier.loadInitialSimplifiedMode();
+  await AppPreferencesService.loadInitial();
   if (!kIsWeb) {
+    unawaited(NativeBillNotificationHelper.ensureInitialized());
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
