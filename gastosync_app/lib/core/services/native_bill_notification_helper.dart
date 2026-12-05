@@ -38,6 +38,22 @@ class BillNotificationTestResult {
   final String message;
 }
 
+/// Diagnóstico atual do agendador nativo de notificações no Android.
+@immutable
+class BillNotificationDiagnostic {
+  const BillNotificationDiagnostic({
+    required this.notificationsAllowed,
+    required this.exactAlarmsAllowed,
+    required this.pendingCount,
+    this.lastError,
+  });
+
+  final bool notificationsAllowed;
+  final bool exactAlarmsAllowed;
+  final int pendingCount;
+  final String? lastError;
+}
+
 /// Ponte de notificações nativas Android (`flutter_local_notifications`)
 /// para alertar nos 2 horários diários de boletos mesmo com o app fechado.
 class NativeBillNotificationHelper {
@@ -48,6 +64,7 @@ class NativeBillNotificationHelper {
   static bool _initialized = false;
   static Future<void> _scheduleQueue = Future<void>.value();
   static int _scheduleRevision = 0;
+  static String? _lastScheduleError;
 
   static const String _channelId = 'gastosync_bill_reminders';
   static const String _channelName = 'Lembretes de Boletos';
@@ -142,6 +159,52 @@ class NativeBillNotificationHelper {
         : AndroidScheduleMode.inexactAllowWhileIdle;
   }
 
+  /// Solicita permissão de alarme exato no Android 12+ caso ainda não esteja concedida.
+  static Future<bool> requestExactAlarmsPermissionIfNeeded() async {
+    if (kIsWeb) return false;
+    await ensureInitialized();
+    final androidImpl = _androidImpl;
+    if (androidImpl == null) return false;
+    final canExact = await androidImpl.canScheduleExactNotifications() ?? false;
+    if (canExact) return true;
+    return await androidImpl.requestExactAlarmsPermission() ?? false;
+  }
+
+  /// Retorna o estado real de permissões e lembretes pendentes no Android.
+  static Future<BillNotificationDiagnostic> getDiagnostics() async {
+    if (kIsWeb) {
+      return const BillNotificationDiagnostic(
+        notificationsAllowed: false,
+        exactAlarmsAllowed: false,
+        pendingCount: 0,
+      );
+    }
+    await ensureInitialized();
+    final androidImpl = _androidImpl;
+    final notificationsAllowed =
+        await androidImpl?.areNotificationsEnabled() ?? false;
+    final exactAlarmsAllowed =
+        await androidImpl?.canScheduleExactNotifications() ?? false;
+    var pendingCount = 0;
+    try {
+      final pending = await _plugin.pendingNotificationRequests();
+      pendingCount = pending
+          .where(
+            (r) =>
+                r.id == 1001 ||
+                r.id == 1002 ||
+                (r.id >= 1100 && r.id < 1200),
+          )
+          .length;
+    } catch (_) {}
+    return BillNotificationDiagnostic(
+      notificationsAllowed: notificationsAllowed,
+      exactAlarmsAllowed: exactAlarmsAllowed,
+      pendingCount: pendingCount,
+      lastError: _lastScheduleError,
+    );
+  }
+
   static NotificationDetails _buildNotificationDetails(String body) {
     return NotificationDetails(
       android: AndroidNotificationDetails(
@@ -199,6 +262,7 @@ class NativeBillNotificationHelper {
     final revision = ++_scheduleRevision;
     _scheduleQueue = _scheduleQueue.then((_) async {
       if (revision != _scheduleRevision) return;
+      _lastScheduleError = null;
       try {
         await ensureInitialized();
         if (!_initialized || revision != _scheduleRevision) return;
@@ -223,18 +287,36 @@ class NativeBillNotificationHelper {
           );
           if (!scheduled.isAfter(now)) continue;
 
-          await _plugin.zonedSchedule(
-            reminder.id,
-            reminder.title,
-            reminder.body,
-            scheduled,
-            _buildNotificationDetails(reminder.body),
-            androidScheduleMode: scheduleMode,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-          );
+          try {
+            await _plugin.zonedSchedule(
+              reminder.id,
+              reminder.title,
+              reminder.body,
+              scheduled,
+              _buildNotificationDetails(reminder.body),
+              androidScheduleMode: scheduleMode,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+            );
+          } catch (exactError) {
+            if (scheduleMode == AndroidScheduleMode.exactAllowWhileIdle) {
+              await _plugin.zonedSchedule(
+                reminder.id,
+                reminder.title,
+                reminder.body,
+                scheduled,
+                _buildNotificationDetails(reminder.body),
+                androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+                uiLocalNotificationDateInterpretation:
+                    UILocalNotificationDateInterpretation.absoluteTime,
+              );
+            } else {
+              _lastScheduleError = exactError.toString();
+            }
+          }
         }
       } catch (error, stackTrace) {
+        _lastScheduleError = error.toString();
         debugPrint(
           'Falha ao agendar notificações de boletos: $error\n$stackTrace',
         );

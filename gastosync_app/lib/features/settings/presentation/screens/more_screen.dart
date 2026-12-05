@@ -871,10 +871,15 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                         .resyncNativeReminders();
                     final result = await NativeBillNotificationHelper
                         .scheduleTestNotification();
+                    final diag =
+                        await NativeBillNotificationHelper.getDiagnostics();
                     if (!mounted) return;
+                    final diagSuffix =
+                        ' (${diag.pendingCount} lembrete(s) de boleto agendado(s)'
+                        '${diag.exactAlarmsAllowed ? ', alarme exato ativo' : ', alarme inexato'})';
                     messenger.showSnackBar(
                       SnackBar(
-                        content: Text(result.message),
+                        content: Text('${result.message}$diagSuffix'),
                         behavior: SnackBarBehavior.floating,
                       ),
                     );

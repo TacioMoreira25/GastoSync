@@ -1,0 +1,9 @@
+-keep class com.dexterous.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*
+-dontwarn sun.misc.**
+-keep class com.google.gson.** { *; }
+-keep class * extends com.google.gson.TypeAdapter
+-keep class * extends com.google.gson.TypeAdapterFactory
+-keep class * extends com.google.gson.JsonSerializer
+-keep class * extends com.google.gson.JsonDeserializer
