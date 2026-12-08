@@ -904,7 +904,7 @@ class _NotificationsHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 3),
                     const Text(
-                      'Alertas de metas, sincronia SQLite e insights da IA',
+                      'Alertas, boletos e sincronia',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1009,7 +1009,7 @@ class _NotificationsFilterBar extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
-              icon: const Icon(Icons.clear_all_rounded, size: 16),
+              icon: const Icon(Icons.delete_sweep_outlined, size: 16),
               label: const Text(
                 'Limpar',
                 style: TextStyle(

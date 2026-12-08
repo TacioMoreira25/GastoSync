@@ -35,6 +35,7 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
   String _txTypeFilter = 'all'; // 'all', 'expense', 'income'
   String _billStatusFilter = 'all'; // 'all', 'pending', 'overdue', 'paid'
   List<String> _customCardOrder = AppPreferencesService.cachedCreditCardOrder;
+  bool _isReorderingCards = false;
 
   @override
   void initState() {
@@ -535,66 +536,68 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                   ),
                 ),
               ),
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  context.pageHorizontalPadding,
-                  0,
-                  context.pageHorizontalPadding,
-                  isDesktop ? 48.0 : 124.0 + bottomSafeInset,
-                ),
-                sliver: selectedSubTab == 0
-                    ? SliverToBoxAdapter(
-                        child: TransactionsListCard(
-                          filtered: filteredTransactions,
-                          currencyFormatter: currencyFormatter,
-                          dateFormatter: dateFormatter,
-                          hasActiveSearch: _searchQuery.trim().isNotEmpty,
-                          hasDateFilter: _selectedYearMonthKey != null ||
-                              _selectedDay != null,
-                          onClearFilters: () {
-                            setState(() {
-                              _searchController.clear();
-                              _searchQuery = '';
-                              _selectedYearMonthKey = null;
-                              _selectedDay = null;
-                            });
-                          },
-                          categoryIconBuilder: _categoryIcon,
-                          onDeleteTransaction: _handleDeleteTransaction,
+              if (selectedSubTab != 2)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    context.pageHorizontalPadding,
+                    0,
+                    context.pageHorizontalPadding,
+                    isDesktop ? 48.0 : 124.0 + bottomSafeInset,
+                  ),
+                  sliver: selectedSubTab == 0
+                      ? SliverToBoxAdapter(
+                          child: TransactionsListCard(
+                            filtered: filteredTransactions,
+                            currencyFormatter: currencyFormatter,
+                            dateFormatter: dateFormatter,
+                            hasActiveSearch: _searchQuery.trim().isNotEmpty,
+                            hasDateFilter: _selectedYearMonthKey != null ||
+                                _selectedDay != null,
+                            onClearFilters: () {
+                              setState(() {
+                                _searchController.clear();
+                                _searchQuery = '';
+                                _selectedYearMonthKey = null;
+                                _selectedDay = null;
+                              });
+                            },
+                            categoryIconBuilder: _categoryIcon,
+                            onDeleteTransaction: _handleDeleteTransaction,
+                          ),
+                        )
+                      : SliverToBoxAdapter(
+                          child: BillsListCard(
+                            filteredBills: filteredBills,
+                            currencyFormatter: currencyFormatter,
+                            dateFormatter: dateFormatter,
+                            hasActiveSearch: _searchQuery.trim().isNotEmpty,
+                            hasDateFilter: _selectedYearMonthKey != null ||
+                                _selectedDay != null,
+                            onClearFilters: () {
+                              setState(() {
+                                _searchController.clear();
+                                _searchQuery = '';
+                                _selectedYearMonthKey = null;
+                                _selectedDay = null;
+                              });
+                            },
+                            categoryIconBuilder: _categoryIcon,
+                            onCopyBarcode: _handleCopyBarcode,
+                            onPayBill: _handlePayBill,
+                            onUnpayBill: _handleUnpayBill,
+                            onDeleteBill: _handleDeleteBill,
+                          ),
                         ),
-                      )
-                    : selectedSubTab == 1
-                        ? SliverToBoxAdapter(
-                            child: BillsListCard(
-                              filteredBills: filteredBills,
-                              currencyFormatter: currencyFormatter,
-                              dateFormatter: dateFormatter,
-                              hasActiveSearch: _searchQuery.trim().isNotEmpty,
-                              hasDateFilter: _selectedYearMonthKey != null ||
-                                  _selectedDay != null,
-                              onClearFilters: () {
-                                setState(() {
-                                  _searchController.clear();
-                                  _searchQuery = '';
-                                  _selectedYearMonthKey = null;
-                                  _selectedDay = null;
-                                });
-                              },
-                              categoryIconBuilder: _categoryIcon,
-                              onCopyBarcode: _handleCopyBarcode,
-                              onPayBill: _handlePayBill,
-                              onUnpayBill: _handleUnpayBill,
-                              onDeleteBill: _handleDeleteBill,
-                            ),
-                          )
-                        : null,
-              ),
+                ),
               if (selectedSubTab == 2)
                 ...buildCreditCardsInvoiceSlivers(
                   context: context,
                   cards: creditCards,
                   customCardOrder: _customCardOrder,
                   onReorderCards: _saveCardOrder,
+                  isReordering: _isReorderingCards,
+                  onToggleReordering: () =>
+                      setState(() => _isReorderingCards = !_isReorderingCards),
                   transactions: transactions,
                   bills: bills,
                   referenceDate: selectedMonthDate,

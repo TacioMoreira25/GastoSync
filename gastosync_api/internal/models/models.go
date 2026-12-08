@@ -148,6 +148,7 @@ type CreditCardDTO struct {
 	TargetMinPercent    float64    `json:"target_min_percent"`
 	TargetMaxPercent    float64    `json:"target_max_percent"`
 	DueDay              int        `json:"due_day"`
+	ClosingDay          int        `json:"closing_day"`
 	IsPrimary           bool       `json:"is_primary"`
 	ManualInvoiceAmount *float64   `json:"manual_invoice_amount,omitempty"`
 	ManualInvoiceMonth  *string    `json:"manual_invoice_month,omitempty"`

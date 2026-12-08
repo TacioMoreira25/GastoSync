@@ -393,6 +393,7 @@ class AppDatabase extends _$AppDatabase {
     required double targetMinPercent,
     required double targetMaxPercent,
     required int dueDay,
+    int? closingDay,
     required bool isPrimary,
     double? manualInvoiceAmount,
     String? manualInvoiceMonth,
@@ -439,11 +440,17 @@ class AppDatabase extends _$AppDatabase {
               (match.manualInvoiceAmount! - normalizedManualAmount).abs() <=
                   0.001);
 
+      final validClosingDay =
+          (closingDay != null && closingDay >= 1 && closingDay <= 31)
+              ? closingDay
+              : null;
+
       final changed = match.name != trimmedName ||
           (match.limitAmount - limitAmount).abs() > 0.001 ||
           (match.targetMinPercent - targetMinPercent).abs() > 0.01 ||
           (match.targetMaxPercent - targetMaxPercent).abs() > 0.01 ||
           match.dueDay != dueDay ||
+          (validClosingDay != null && match.closingDay != validClosingDay) ||
           match.isPrimary != isPrimary ||
           !sameManualAmount ||
           match.manualInvoiceMonth != normalizedManualMonth;
@@ -459,6 +466,9 @@ class AppDatabase extends _$AppDatabase {
           targetMinPercent: Value(targetMinPercent),
           targetMaxPercent: Value(targetMaxPercent),
           dueDay: Value(dueDay.clamp(1, 31)),
+          closingDay: validClosingDay != null
+              ? Value(validClosingDay)
+              : const Value.absent(),
           isPrimary: Value(isPrimary),
           manualInvoiceAmount: Value(normalizedManualAmount),
           manualInvoiceMonth: Value(normalizedManualMonth),
@@ -478,6 +488,7 @@ class AppDatabase extends _$AppDatabase {
         targetMinPercent: Value(targetMinPercent),
         targetMaxPercent: Value(targetMaxPercent),
         dueDay: Value(dueDay.clamp(1, 31)),
+        closingDay: Value((closingDay ?? 3).clamp(1, 31)),
         isPrimary: Value(isPrimary),
         manualInvoiceAmount: Value(normalizedManualAmount),
         manualInvoiceMonth: Value(normalizedManualMonth),

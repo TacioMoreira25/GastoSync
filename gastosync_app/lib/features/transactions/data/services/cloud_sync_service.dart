@@ -721,6 +721,7 @@ class CloudSyncService {
           final targetMax =
               (item['target_max_percent'] as num?)?.toDouble() ?? 80.0;
           final dueDay = (item['due_day'] as num?)?.toInt() ?? 10;
+          final closingDay = (item['closing_day'] as num?)?.toInt();
           final isPrimary = item['is_primary'] == true;
           final manualInvoiceAmount =
               (item['manual_invoice_amount'] as num?)?.toDouble();
@@ -738,6 +739,7 @@ class CloudSyncService {
             targetMinPercent: targetMin,
             targetMaxPercent: targetMax,
             dueDay: dueDay,
+            closingDay: closingDay,
             isPrimary: isPrimary,
             manualInvoiceAmount: manualInvoiceAmount,
             manualInvoiceMonth: manualInvoiceMonth,
@@ -786,6 +788,7 @@ class CloudSyncService {
         'target_min_percent': card.targetMinPercent,
         'target_max_percent': card.targetMaxPercent,
         'due_day': card.dueDay,
+        'closing_day': card.closingDay,
         'is_primary': card.isPrimary,
         if (card.manualInvoiceAmount != null &&
             card.manualInvoiceMonth != null &&

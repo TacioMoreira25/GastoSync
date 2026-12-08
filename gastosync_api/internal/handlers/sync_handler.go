@@ -473,6 +473,10 @@ func (h *SyncHandler) Push(c *fiber.Ctx) error {
 		if dueDay < 1 || dueDay > 31 {
 			dueDay = 10
 		}
+		closingDay := card.ClosingDay
+		if closingDay < 1 || closingDay > 31 {
+			closingDay = 3
+		}
 
 		var manualInvoiceAmount *float64
 		var manualInvoiceMonth *string
@@ -489,11 +493,11 @@ func (h *SyncHandler) Push(c *fiber.Ctx) error {
 			const upsertCardByClientUUID = `
 				INSERT INTO credit_cards (
 					user_id, client_uuid, name, limit_amount,
-					target_min_percent, target_max_percent, due_day,
+					target_min_percent, target_max_percent, due_day, closing_day,
 					is_primary, manual_invoice_amount, manual_invoice_month,
 					updated_at, deleted_at
 				)
-				VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11)
+				VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), $12)
 				ON CONFLICT (user_id, client_uuid)
 				DO UPDATE SET
 					name = EXCLUDED.name,
@@ -501,6 +505,7 @@ func (h *SyncHandler) Push(c *fiber.Ctx) error {
 					target_min_percent = EXCLUDED.target_min_percent,
 					target_max_percent = EXCLUDED.target_max_percent,
 					due_day = EXCLUDED.due_day,
+					closing_day = EXCLUDED.closing_day,
 					is_primary = EXCLUDED.is_primary,
 					manual_invoice_amount = EXCLUDED.manual_invoice_amount,
 					manual_invoice_month = EXCLUDED.manual_invoice_month,
@@ -517,6 +522,7 @@ func (h *SyncHandler) Push(c *fiber.Ctx) error {
 				targetMin,
 				targetMax,
 				dueDay,
+				closingDay,
 				card.IsPrimary,
 				manualInvoiceAmount,
 				manualInvoiceMonth,
@@ -532,11 +538,11 @@ func (h *SyncHandler) Push(c *fiber.Ctx) error {
 			const insertCard = `
 				INSERT INTO credit_cards (
 					user_id, name, limit_amount, target_min_percent,
-					target_max_percent, due_day, is_primary,
+					target_max_percent, due_day, closing_day, is_primary,
 					manual_invoice_amount, manual_invoice_month,
 					updated_at, deleted_at
 				)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11)
 			`
 			if _, err := tx.Exec(
 				ctx,
@@ -547,6 +553,7 @@ func (h *SyncHandler) Push(c *fiber.Ctx) error {
 				targetMin,
 				targetMax,
 				dueDay,
+				closingDay,
 				card.IsPrimary,
 				manualInvoiceAmount,
 				manualInvoiceMonth,
@@ -720,7 +727,7 @@ func (h *SyncHandler) Pull(c *fiber.Ctx) error {
 	const cardQuery = `
 		SELECT id, client_uuid::text, name, limit_amount::DOUBLE PRECISION,
 		       target_min_percent::DOUBLE PRECISION, target_max_percent::DOUBLE PRECISION,
-		       due_day, is_primary,
+		       due_day, closing_day, is_primary,
 		       manual_invoice_amount::DOUBLE PRECISION, manual_invoice_month,
 		       updated_at, deleted_at
 		FROM credit_cards
@@ -748,6 +755,7 @@ func (h *SyncHandler) Pull(c *fiber.Ctx) error {
 			&card.TargetMinPercent,
 			&card.TargetMaxPercent,
 			&card.DueDay,
+			&card.ClosingDay,
 			&card.IsPrimary,
 			&card.ManualInvoiceAmount,
 			&card.ManualInvoiceMonth,

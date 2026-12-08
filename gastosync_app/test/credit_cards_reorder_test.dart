@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gastosync_app/core/layout/app_breakpoints.dart';
 import 'package:gastosync_app/core/storage/app_preferences_service.dart';
 import 'package:gastosync_app/features/planning/domain/models/credit_card_model.dart';
 import 'package:gastosync_app/features/transactions/presentation/widgets/credit_cards_invoice_tab.dart';
@@ -72,6 +73,7 @@ void main() {
                     cards: cards,
                     customCardOrder: const [],
                     onReorderCards: (newOrder) => reordered = newOrder,
+                    isReordering: true,
                     transactions: const [],
                     bills: const [],
                     referenceDate: DateTime(2026, 12, 5),
@@ -95,11 +97,11 @@ void main() {
         ),
       );
 
-      final firstHandle = find.byIcon(Icons.drag_indicator_rounded).first;
+      final firstHandle = find.byType(TouchDragHandle).first;
       await tester.timedDrag(
         firstHandle,
-        const Offset(0, 420),
-        const Duration(milliseconds: 500),
+        const Offset(0, 140),
+        const Duration(milliseconds: 400),
       );
       await tester.pumpAndSettle();
 

@@ -18,6 +18,8 @@ List<Widget> buildCreditCardsInvoiceSlivers({
   required List<CreditCard> cards,
   required List<String> customCardOrder,
   required ValueChanged<List<String>> onReorderCards,
+  bool isReordering = false,
+  VoidCallback? onToggleReordering,
   required List<Transaction> transactions,
   required List<Bill> bills,
   required DateTime referenceDate,
@@ -107,64 +109,165 @@ List<Widget> buildCreditCardsInvoiceSlivers({
     SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.only(bottom: 12),
-        child: SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            key: const Key('transactions_new_credit_card_button'),
-            onPressed: () => CreditCardFormModal.show(context),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.navyDark,
-              backgroundColor: AppTheme.cardSurface,
-              side: const BorderSide(color: AppTheme.cardBorder),
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('transactions_new_credit_card_button'),
+                onPressed: () => CreditCardFormModal.show(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.navyDark,
+                  backgroundColor: AppTheme.cardSurface,
+                  side: const BorderSide(color: AppTheme.cardBorder),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.add_card_rounded, size: 18),
+                label: const Text(
+                  'Novo Cartão de Crédito',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
               ),
             ),
-            icon: const Icon(Icons.add_card_rounded, size: 18),
-            label: const Text(
-              'Novo Cartão de Crédito',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-            ),
-          ),
+            if (summaries.length > 1 && onToggleReordering != null) ...[
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: const Key('transactions_toggle_reorder_cards_button'),
+                onPressed: onToggleReordering,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor:
+                      isReordering ? Colors.white : AppTheme.navyDark,
+                  backgroundColor:
+                      isReordering ? AppTheme.navyDark : AppTheme.cardSurface,
+                  side: BorderSide(
+                    color: isReordering
+                        ? AppTheme.navyDark
+                        : AppTheme.cardBorder,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: Icon(
+                  isReordering
+                      ? Icons.check_rounded
+                      : Icons.swap_vert_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  isReordering ? 'Concluir' : 'Reordenar',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     ),
-    SliverReorderableList(
-      itemCount: summaries.length,
-      proxyDecorator: (child, index, animation) {
-        return Material(
-          elevation: 6,
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          child: child,
-        );
-      },
-      onReorderItem: (oldIndex, newIndex) {
-        final uuids = orderedCards.map((c) => c.clientUuid).toList();
-        final item = uuids.removeAt(oldIndex);
-        uuids.insert(newIndex, item);
-        onReorderCards(uuids);
-      },
-      itemBuilder: (context, index) {
-        final summary = summaries[index];
-        return _CreditCardInvoiceItem(
-          key: Key('transactions_card_invoice_${summary.card.id ?? summary.card.name}'),
-          index: index,
-          totalCards: summaries.length,
-          summary: summary,
-          allCards: cards,
-          transactions: transactions,
-          bills: bills,
-          referenceDate: referenceDate,
-          refMonthKey: refMonthKey,
-          periodLabel: periodLabel,
-          currencyFormatter: currencyFormatter,
-          dateFormatter: dateFormatter,
-          onShowInvoiceOverrideDialog: onShowInvoiceOverrideDialog,
-        );
-      },
-    ),
+    if (isReordering) ...[
+      SliverToBoxAdapter(
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppTheme.emeraldPrimary.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: AppTheme.emeraldPrimary.withValues(alpha: 0.25),
+            ),
+          ),
+          child: const Row(
+            children: [
+              Icon(
+                Icons.drag_indicator_rounded,
+                size: 18,
+                color: AppTheme.emeraldDeep,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Segure e arraste pelo ícone à direita para definir a ordem dos cartões.',
+                  style: TextStyle(
+                    color: AppTheme.emeraldDeep,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      SliverReorderableList(
+        itemCount: summaries.length,
+        proxyDecorator: (child, index, animation) {
+          return Material(
+            elevation: 8,
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppTheme.emeraldPrimary,
+                  width: 1.5,
+                ),
+              ),
+              child: child,
+            ),
+          );
+        },
+        onReorderItem: (oldIndex, newIndex) {
+          final uuids = orderedCards.map((c) => c.clientUuid).toList();
+          final item = uuids.removeAt(oldIndex);
+          uuids.insert(newIndex, item);
+          onReorderCards(uuids);
+        },
+        itemBuilder: (context, index) {
+          final summary = summaries[index];
+          return _CompactReorderableCreditCardTile(
+            key: Key(
+              'transactions_reorder_card_${summary.card.id ?? summary.card.name}',
+            ),
+            index: index,
+            summary: summary,
+            currencyFormatter: currencyFormatter,
+          );
+        },
+      ),
+    ] else
+      SliverList.builder(
+        itemCount: summaries.length,
+        itemBuilder: (context, index) {
+          final summary = summaries[index];
+          return _CreditCardInvoiceItem(
+            key: Key(
+              'transactions_card_invoice_${summary.card.id ?? summary.card.name}',
+            ),
+            index: index,
+            totalCards: summaries.length,
+            summary: summary,
+            allCards: cards,
+            transactions: transactions,
+            bills: bills,
+            referenceDate: referenceDate,
+            refMonthKey: refMonthKey,
+            periodLabel: periodLabel,
+            currencyFormatter: currencyFormatter,
+            dateFormatter: dateFormatter,
+            onShowInvoiceOverrideDialog: onShowInvoiceOverrideDialog,
+          );
+        },
+      ),
   ];
 }
 
@@ -374,10 +477,15 @@ class _CreditCardInvoiceItem extends StatelessWidget {
                 ],
               ),
               if (card.id != null && card.id! > 0) ...[
-                const SizedBox(width: 2),
+                const SizedBox(width: 4),
                 IconButton(
                   key: Key('transactions_edit_card_${card.id}'),
                   tooltip: 'Editar cartão',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(
                     Icons.edit_outlined,
@@ -389,13 +497,6 @@ class _CreditCardInvoiceItem extends StatelessWidget {
                     existing: card,
                   ),
                 ),
-                if (totalCards > 1)
-                  ReorderableDragStartListener(
-                    index: index,
-                    child: const TouchDragHandle(
-                      tooltip: 'Mover cartão',
-                    ),
-                  ),
               ],
             ],
           ),
@@ -490,8 +591,7 @@ class _CreditCardInvoiceItem extends StatelessWidget {
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             childrenPadding: const EdgeInsets.only(top: 6),
-            initiallyExpanded:
-                cardTransactions.isNotEmpty || allCardBillsForMonth.isNotEmpty,
+            initiallyExpanded: false,
             title: Text(
               'Itens inclusos nesta fatura (${cardTransactions.length + allCardBillsForMonth.length})',
               style: const TextStyle(
@@ -650,6 +750,100 @@ class _CreditCardInvoiceItem extends StatelessWidget {
           ),
         ],
       ),
+      ),
+    );
+  }
+}
+
+class _CompactReorderableCreditCardTile extends StatelessWidget {
+  const _CompactReorderableCreditCardTile({
+    super.key,
+    required this.index,
+    required this.summary,
+    required this.currencyFormatter,
+  });
+
+  final int index;
+  final CreditCardUsageSummary summary;
+  final NumberFormat currencyFormatter;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = summary.card;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: AppTheme.whiteCardDecoration,
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppTheme.navyDark.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.credit_card_rounded,
+              size: 18,
+              color: AppTheme.navyDark,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        card.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (card.isPrimary) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: AppTheme.emeraldBadgeDecoration,
+                        child: const Text(
+                          'Principal',
+                          style: TextStyle(
+                            color: AppTheme.emeraldDeep,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Fatura: ${currencyFormatter.format(summary.totalUsedAmount)} • Limite: ${currencyFormatter.format(card.limitAmount)}',
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ReorderableDragStartListener(
+            index: index,
+            child: const TouchDragHandle(
+              tooltip: 'Mover cartão',
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -218,6 +218,14 @@ class _ManualTransactionFormModalState
       _barcodeController.text = initialBill.barcode;
       _showBarcodeField = initialBill.barcode.trim().isNotEmpty;
       _isRecurring = initialBill.isRecurring;
+      if (initialBill.isRecurring) {
+        _billFrequency = 'recurring';
+      } else if (TransactionsController.installmentDescriptionPattern
+          .hasMatch(initialBill.description.trim())) {
+        _billFrequency = 'installment';
+      } else {
+        _billFrequency = 'once';
+      }
       _isCreditCardCharge = initialBill.isCreditCardCharge;
       _selectedCreditCardUuid = initialBill.creditCardUuid;
     } else if (initialTx != null) {
@@ -661,11 +669,24 @@ class _ManualTransactionFormModalState
         final effectiveBillCardUuid =
             _isCreditCardCharge ? selectedCardUuid : null;
         if (widget.initialBill != null) {
+          final now = DateTime.now();
+          final today = DateTime(now.year, now.month, now.day);
+          final dueDayOnly = DateTime(
+            _selectedDate.year,
+            _selectedDate.month,
+            _selectedDate.day,
+          );
+          final recalculatedStatus = widget.initialBill!.isPaid
+              ? widget.initialBill!.status
+              : (dueDayOnly.isBefore(today)
+                  ? BillStatus.overdue
+                  : BillStatus.pending);
           final updatedBill = widget.initialBill!.copyWith(
             description: description,
             amount: amount,
             dueDate: _selectedDate,
             category: effectiveCategory,
+            status: recalculatedStatus,
             barcode: _barcodeController.text.trim(),
             isRecurring: _isRecurring,
             isCreditCardCharge: _isCreditCardCharge,

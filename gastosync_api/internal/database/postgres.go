@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS credit_cards (
     target_min_percent NUMERIC(5, 2) NOT NULL DEFAULT 50.00,
     target_max_percent NUMERIC(5, 2) NOT NULL DEFAULT 80.00,
     due_day INT NOT NULL DEFAULT 10 CHECK (due_day BETWEEN 1 AND 31),
+    closing_day INT NOT NULL DEFAULT 3 CHECK (closing_day BETWEEN 1 AND 31),
     is_primary BOOLEAN NOT NULL DEFAULT FALSE,
     manual_invoice_amount NUMERIC(14, 2),
     manual_invoice_month VARCHAR(7),
@@ -197,6 +198,7 @@ CREATE TABLE IF NOT EXISTS credit_cards (
 
 ALTER TABLE credit_cards ADD COLUMN IF NOT EXISTS manual_invoice_amount NUMERIC(14, 2);
 ALTER TABLE credit_cards ADD COLUMN IF NOT EXISTS manual_invoice_month VARCHAR(7);
+ALTER TABLE credit_cards ADD COLUMN IF NOT EXISTS closing_day INT NOT NULL DEFAULT 3 CHECK (closing_day BETWEEN 1 AND 31);
 
 CREATE INDEX IF NOT EXISTS idx_credit_cards_user ON credit_cards(user_id, is_primary DESC) WHERE deleted_at IS NULL;
 `

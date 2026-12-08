@@ -387,6 +387,8 @@ class TransactionsController {
         : updated.description.trim();
 
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final dayChanged = updated.dueDate.day != original.dueDate.day;
     var count = 0;
     for (final b in allBills) {
       if (b.isDeleted || b.id == null) continue;
@@ -395,10 +397,27 @@ class TransactionsController {
           m.group(1)!.trim().toLowerCase() == oldBase &&
           m.group(3) == total) {
         final idx = m.group(2)!;
+        var nextDueDate = b.dueDate;
+        if (dayChanged) {
+          final maxDay = DateTime(b.dueDate.year, b.dueDate.month + 1, 0).day;
+          nextDueDate = DateTime(
+            b.dueDate.year,
+            b.dueDate.month,
+            updated.dueDate.day.clamp(1, maxDay),
+          );
+        }
+        final nextStatus = b.isPaid
+            ? b.status
+            : (DateTime(nextDueDate.year, nextDueDate.month, nextDueDate.day)
+                    .isBefore(today)
+                ? BillStatus.overdue
+                : BillStatus.pending);
         final nextBill = b.copyWith(
           description: '$newBase ($idx/$total)',
           amount: updated.amount,
+          dueDate: nextDueDate,
           category: updated.category,
+          status: nextStatus,
           isCreditCardCharge: updated.isCreditCardCharge,
           creditCardUuid: updated.creditCardUuid,
           clearCreditCardUuid: updated.creditCardUuid == null,
