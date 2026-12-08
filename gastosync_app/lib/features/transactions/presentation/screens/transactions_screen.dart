@@ -513,23 +513,29 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
                       const SizedBox(height: 12),
 
                       if (selectedSubTab != 2) ...[
-                        // 3. Barra de pesquisa
-                        _buildSearchBar(selectedSubTab: selectedSubTab),
+                        // 3. Barra de pesquisa + Seletor compacto de categoria
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _buildSearchBar(
+                                selectedSubTab: selectedSubTab,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _buildCategoryDropdownButton(
+                              context: context,
+                              categories: categories,
+                              selectedCategory: selectedCategory,
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 10),
 
                         // 3c. Filtros rápidos de Tipo (Lançamentos) ou Status (Boletos)
                         _buildQuickTypeOrStatusFilters(
                           selectedSubTab: selectedSubTab,
                         ),
-                        const SizedBox(height: 10),
-
-                        // 4. Chips horizontais de categoria sem scrollbar visível
-                        _buildCategoryFilterChips(
-                          context: context,
-                          categories: categories,
-                          selectedCategory: selectedCategory,
-                        ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 14),
                       ] else
                         const SizedBox(height: 6),
                     ],
@@ -1412,38 +1418,68 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
     );
   }
 
-  Widget _buildCategoryFilterChips({
+  Widget _buildCategoryDropdownButton({
     required BuildContext context,
     required List<String> categories,
     required String? selectedCategory,
   }) {
-    return ScrollConfiguration(
-      behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-      child: SingleChildScrollView(
-        key: const Key('transactions_category_chips_scroll'),
-        scrollDirection: Axis.horizontal,
+    final hasSelection = selectedCategory != null;
+    return PopupMenuButton<String>(
+      key: const Key('transactions_category_dropdown'),
+      tooltip: 'Filtrar por categoria',
+      onSelected: (value) {
+        ref.read(selectedCategoryFilterProvider.notifier).selectCategory(
+              value == '__all__' ? null : value,
+            );
+      },
+      itemBuilder: (ctx) => [
+        const PopupMenuItem<String>(
+          value: '__all__',
+          child: Text('Todas as categorias'),
+        ),
+        ...categories.map(
+          (cat) => PopupMenuItem<String>(
+            value: cat,
+            child: Text(cat),
+          ),
+        ),
+      ],
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: hasSelection ? AppTheme.navyDark : AppTheme.cardSurface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: hasSelection ? AppTheme.navyDark : AppTheme.cardBorder,
+          ),
+        ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            _CategoryChipPill(
-              label: 'Todos',
-              isSelected: selectedCategory == null,
-              onTap: () => ref
-                  .read(selectedCategoryFilterProvider.notifier)
-                  .selectCategory(null),
+            Icon(
+              Icons.sell_outlined,
+              size: 15,
+              color: hasSelection ? Colors.white : AppTheme.textSecondary,
             ),
-            ...categories.map(
-              (cat) => Padding(
-                padding: const EdgeInsets.only(left: 8.0),
-                child: _CategoryChipPill(
-                  label: cat,
-                  isSelected: selectedCategory == cat,
-                  onTap: () => ref
-                      .read(selectedCategoryFilterProvider.notifier)
-                      .selectCategory(
-                        selectedCategory == cat ? null : cat,
-                      ),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 96),
+              child: Text(
+                selectedCategory ?? 'Categoria',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: hasSelection ? Colors.white : AppTheme.textPrimary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 18,
+              color: hasSelection ? Colors.white : AppTheme.textSecondary,
             ),
           ],
         ),

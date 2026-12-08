@@ -436,16 +436,13 @@ class _GastoSyncMobileBottomBar extends StatelessWidget {
                           isSelected: selectedIndex == 1,
                           onTap: () => onDestinationSelected(1),
                         ),
+                        _MobileInlineAddTabButton(
+                          onPressed: onAddPressed,
+                        ),
                         _MobileTabButton(
                           tab: _navTabs[3],
                           isSelected: selectedIndex == 3,
                           onTap: () => onDestinationSelected(3),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 12),
-                          child: _MobileCenterAddButton(
-                            onPressed: onAddPressed,
-                          ),
                         ),
                       ]
                     : [
@@ -481,6 +478,51 @@ class _GastoSyncMobileBottomBar extends StatelessWidget {
             child: _MobileCenterAddButton(onPressed: onAddPressed),
           ),
       ],
+    );
+  }
+}
+
+class _MobileInlineAddTabButton extends StatelessWidget {
+  const _MobileInlineAddTabButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        key: const Key('gastosync_mobile_add_fab'),
+        onTap: onPressed,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 34,
+              height: 28,
+              decoration: BoxDecoration(
+                color: AppTheme.emeraldPrimary,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(
+                Icons.add_rounded,
+                color: AppTheme.navyDark,
+                size: 20,
+              ),
+            ),
+            const SizedBox(height: 3),
+            const Text(
+              'Novo',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: AppTheme.emeraldDeep,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

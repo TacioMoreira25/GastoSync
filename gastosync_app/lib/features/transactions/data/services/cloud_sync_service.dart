@@ -44,6 +44,35 @@ class CloudSyncService {
   final AppDatabase _db;
   final Dio _dio;
 
+  /// Converte uma data vinda da API (`YYYY-MM-DD` ou `YYYY-MM-DDT00:00:00Z`)
+  /// preservando exatamente o dia do calendário local, sem deslocar -1 dia em fusos UTC-3.
+  static DateTime parseDateOnly(String? raw, {DateTime? fallback}) {
+    if (raw != null && raw.trim().isNotEmpty) {
+      final trimmed = raw.trim();
+      final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(trimmed);
+      if (match != null) {
+        final year = int.parse(match.group(1)!);
+        final month = int.parse(match.group(2)!);
+        final day = int.parse(match.group(3)!);
+        if (year >= 2000) {
+          return DateTime(year, month, day);
+        }
+      }
+      final parsed = DateTime.tryParse(trimmed);
+      if (parsed != null && parsed.year >= 2000) {
+        return DateTime(parsed.year, parsed.month, parsed.day);
+      }
+    }
+    final fb = fallback ?? DateTime.now();
+    return DateTime(fb.year, fb.month, fb.day);
+  }
+
+  /// Serializa uma data de calendário (`DATE` no Postgres) ao meio-dia UTC do mesmo Y-M-D
+  /// para impedir deslocamento de dia por fuso horário no push.
+  static String formatDateOnlyForCloud(DateTime date) {
+    return DateTime.utc(date.year, date.month, date.day, 12).toIso8601String();
+  }
+
   static DateTime _parseValidCloudDate(
     Object? primary,
     Object? secondary, {
@@ -170,7 +199,7 @@ class CloudSyncService {
             'client_uuid': resolvedUuid,
             'description': bill.description,
             'amount': bill.amount,
-            'due_date': bill.dueDate.toUtc().toIso8601String(),
+            'due_date': formatDateOnlyForCloud(bill.dueDate),
             'category': bill.category,
             'barcode': bill.barcode,
             'is_recurring': bill.isRecurring,
@@ -514,9 +543,7 @@ class CloudSyncService {
           final desc = (item['description'] as String? ?? '').trim();
           final amount = (item['amount'] as num?)?.toDouble() ?? 0.0;
           final dueDateStr = item['due_date'] as String?;
-          final parsedDueDate = dueDateStr != null
-              ? (DateTime.tryParse(dueDateStr)?.toLocal() ?? DateTime.now())
-              : DateTime.now();
+          final parsedDueDate = parseDateOnly(dueDateStr);
           final category = (item['category'] as String? ?? 'Outros').trim();
           final barcode = (item['barcode'] as String? ?? '').trim();
           final isRecurring = (item['is_recurring'] as bool?) ?? false;

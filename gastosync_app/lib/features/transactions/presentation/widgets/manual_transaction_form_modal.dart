@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +40,7 @@ class ManualTransactionFormModal extends ConsumerStatefulWidget {
     if (width >= 600) {
       return showDialog<bool>(
         context: context,
+        useRootNavigator: true,
         builder: (ctx) => Dialog(
           backgroundColor: AppTheme.cardSurface,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -56,6 +58,7 @@ class ManualTransactionFormModal extends ConsumerStatefulWidget {
 
     return showModalBottomSheet<bool>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: AppTheme.cardSurface,
@@ -170,6 +173,20 @@ class _ManualTransactionFormModalState
   bool get _isEditingTransaction => widget.initialTransaction != null;
   bool get _isEditingBill => widget.initialBill != null;
   bool get _isEditing => _isEditingTransaction || _isEditingBill;
+  bool _isSmartInputExpanded = false;
+  final ScrollController _categoryScrollController = ScrollController();
+
+  void _scrollCategories(double delta) {
+    if (!_categoryScrollController.hasClients) return;
+    final pos = _categoryScrollController.position;
+    final target = (_categoryScrollController.offset + delta)
+        .clamp(0.0, pos.maxScrollExtent);
+    _categoryScrollController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
 
   void _onAmountChanged() {
     if (!mounted) return;
@@ -265,6 +282,7 @@ class _ManualTransactionFormModalState
     _smartInputController.dispose();
     _descriptionController.dispose();
     _amountController.dispose();
+    _categoryScrollController.dispose();
     _barcodeController.dispose();
     _billInstallmentsController.dispose();
     _creditInstallmentsController.dispose();
@@ -1193,36 +1211,56 @@ class _ManualTransactionFormModalState
             ),
             const SizedBox(height: 16),
 
-            // Bloco superior: Entrada inteligente (IA + OCR)
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppTheme.subtleSurface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.cardBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_rounded,
-                        size: 16,
-                        color: AppTheme.emeraldPrimary,
+            // Bloco superior: Entrada inteligente (IA + OCR) — oculto na edição e recolhível na criação
+            if (!_isEditing) ...[
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: _isSmartInputExpanded ? 14 : 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.subtleSurface,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppTheme.cardBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      onTap: () => setState(
+                        () => _isSmartInputExpanded = !_isSmartInputExpanded,
                       ),
-                      SizedBox(width: 6),
-                      Text(
-                        'Entrada inteligente',
-                        style: TextStyle(
-                          color: AppTheme.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 16,
+                            color: AppTheme.emeraldPrimary,
+                          ),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'Preencher com IA ou OCR',
+                              style: TextStyle(
+                                color: AppTheme.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            _isSmartInputExpanded
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.keyboard_arrow_down_rounded,
+                            size: 20,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
+                    ),
+                    if (_isSmartInputExpanded) ...[
+                      const SizedBox(height: 10),
                   TextField(
                     key: const Key('smart_input_text_field'),
                     controller: _smartInputController,
@@ -1383,13 +1421,14 @@ class _ManualTransactionFormModalState
                       ),
                     ),
                   ],
-                ],
+                    ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 18),
+              const SizedBox(height: 14),
 
-            // Abas Despesa / Receita / Boleto / Conta (T015)
-            Container(
+              // Abas Despesa / Receita / Boleto / Conta (T015)
+              Container(
               padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 color: AppTheme.subtleSurface,
@@ -1452,7 +1491,8 @@ class _ManualTransactionFormModalState
                 ],
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            ],
 
             // Campo Valor R$ 0,00 (apenas números, formatado no padrão Real Brasileiro)
             const Text(
@@ -1606,46 +1646,91 @@ class _ManualTransactionFormModalState
                 ],
               )
             else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              Row(
                 children: [
-                  ...allExpenseCategories.map((cat) {
-                    final isSelected =
-                        _selectedCategory.toLowerCase() == cat.toLowerCase();
-                    return ChoiceChip(
-                      key: Key('category_chip_$cat'),
-                      label: Text(cat),
-                      selected: isSelected,
-                      showCheckmark: false,
-                      selectedColor: AppTheme.navyDark,
-                      backgroundColor: AppTheme.cardSurface,
-                      labelStyle: TextStyle(
-                        color:
-                            isSelected ? Colors.white : AppTheme.textSecondary,
-                        fontSize: 12,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.w500,
+                  if (kIsWeb || MediaQuery.sizeOf(context).width >= 600)
+                    IconButton(
+                      onPressed: () => _scrollCategories(-140),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
                       ),
-                      onSelected: (_) {
-                        setState(() => _selectedCategory = cat);
-                      },
-                    );
-                  }),
-                  ActionChip(
-                    key: const Key('add_custom_category_chip'),
-                    backgroundColor: AppTheme.emeraldSoftBg,
-                    side: const BorderSide(color: AppTheme.emeraldBadgeBg),
-                    label: const Text(
-                      '+ Nova Categoria',
-                      style: TextStyle(
-                        color: AppTheme.emeraldDeep,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.chevron_left_rounded,
+                        size: 20,
+                        color: AppTheme.textSecondary,
                       ),
                     ),
-                    onPressed: isBusy ? null : _promptNewCategory,
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller: _categoryScrollController,
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          ...allExpenseCategories.map((cat) {
+                            final isSelected = _selectedCategory.toLowerCase() ==
+                                cat.toLowerCase();
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                key: Key('category_chip_$cat'),
+                                label: Text(cat),
+                                selected: isSelected,
+                                showCheckmark: false,
+                                selectedColor: AppTheme.navyDark,
+                                backgroundColor: AppTheme.cardSurface,
+                                labelStyle: TextStyle(
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppTheme.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                                onSelected: (_) {
+                                  setState(() => _selectedCategory = cat);
+                                },
+                              ),
+                            );
+                          }),
+                          ActionChip(
+                            key: const Key('add_custom_category_chip'),
+                            backgroundColor: AppTheme.emeraldSoftBg,
+                            side: const BorderSide(
+                              color: AppTheme.emeraldBadgeBg,
+                            ),
+                            label: const Text(
+                              '+ Nova',
+                              style: TextStyle(
+                                color: AppTheme.emeraldDeep,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            onPressed: isBusy ? null : _promptNewCategory,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
+                  if (kIsWeb || MediaQuery.sizeOf(context).width >= 600)
+                    IconButton(
+                      onPressed: () => _scrollCategories(140),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 28,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: AppTheme.textSecondary,
+                      ),
+                    ),
                 ],
               ),
             const SizedBox(height: 16),
@@ -2063,7 +2148,7 @@ class _ManualTransactionFormModalState
                           vertical: 2,
                         ),
                         title: const Text(
-                          'Repetir mensalmente (Recorrente)',
+                          'Recorrente mensal',
                           style: TextStyle(
                             color: AppTheme.textPrimary,
                             fontSize: 13.5,
@@ -2071,7 +2156,7 @@ class _ManualTransactionFormModalState
                           ),
                         ),
                         subtitle: const Text(
-                          'Ao dar baixa, agenda automaticamente o próximo mês.',
+                          'Agenda o próximo mês ao dar baixa.',
                           style: TextStyle(
                             color: AppTheme.textSecondary,
                             fontSize: 11.5,
@@ -2094,7 +2179,7 @@ class _ManualTransactionFormModalState
                         vertical: 2,
                       ),
                       title: const Text(
-                        'Desconta no Cartão (Incluso na Fatura)',
+                        'Incluso na fatura do cartão',
                         style: TextStyle(
                           color: AppTheme.textPrimary,
                           fontSize: 13.5,
@@ -2102,7 +2187,7 @@ class _ManualTransactionFormModalState
                         ),
                       ),
                       subtitle: const Text(
-                        'Notifica 2x/dia e aloca na categoria, sem somar duplicado no total de boletos nem no saldo.',
+                        'Conta na fatura, sem duplicar no saldo.',
                         style: TextStyle(
                           color: AppTheme.textSecondary,
                           fontSize: 11.5,
